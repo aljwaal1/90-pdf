@@ -93,7 +93,7 @@ jobs:
           j.identifier='com.explapp.pdftools';
           j.productName='90 PDF';
           j.version=JSON.parse(fs.readFileSync('package.json','utf8')).version;
-          j.build.beforeBuildCommand='';
+          delete j.build.beforeBuildCommand;
           fs.writeFileSync(p,JSON.stringify(j,null,2));
           NODE
       - name: Initialize Tauri Android project

@@ -319,9 +319,12 @@ describe('Tool Configuration Property Tests', () => {
       );
     });
 
-    it('getAllTools returns all 132 tools', () => {
+    it('getAllTools includes the four new converters and all prior tools', () => {
       const allTools = getAllTools();
-      expect(allTools.length).toBe(132);
+      expect(allTools.length).toBe(136);
+      expect(allTools.map(tool => tool.id)).toEqual(expect.arrayContaining([
+        'pdf-to-html', 'pdf-to-txt', 'pdf-to-csv', 'html-to-pdf',
+      ]));
     });
 
     it('all tools have required properties', () => {
