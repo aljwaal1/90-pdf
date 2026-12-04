@@ -2,7 +2,7 @@ name: Android APK (ARM64 release)
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, release/90-pdf-android]
     paths-ignore:
       - '**/*.md'
 permissions:
@@ -11,6 +11,10 @@ jobs:
   build-android:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+      NEXT_BUILD_PARALLELISM: 3
+      NODE_OPTIONS: --max-old-space-size=4400
     concurrency:
       group: android-build-${{ github.ref_name }}
       cancel-in-progress: false
@@ -44,7 +48,7 @@ jobs:
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager --install "platform-tools" "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager --install "platform-tools" "ndk;27.2.12479018" "platforms;android-35" "platforms;android-36" "build-tools;35.0.0"
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -68,10 +72,18 @@ jobs:
           name: android-typescript-errors
           path: typescript-errors.log
           if-no-files-found: ignore
-      - name: Run unit tests
-        run: npm test
-      - name: Build production web assets
-        run: npm run build
+      - name: Verify that the tool registry agrees with real routes and workflow dispatch
+        run: node scripts/audit-tools.mjs --check
+      - name: Run unit and integration tests
+        run: npm test -- --maxWorkers=2 --minWorkers=1
+      - name: Smoke-test the bundled PDF WASM engine
+        run: node scripts/test-pdf-engines-wasm.cjs
+      - name: Rust dependency consistency
+        run: cargo metadata --manifest-path src-tauri/Cargo.toml --locked --format-version 1 --no-deps > /dev/null
+      - name: Build and verify Android web assets
+        run: |
+          BUILDING_TAURI=true npm run build
+          node scripts/verify-android-assets.mjs
       - name: Prepare Android identifier and output
         run: |
           node - <<'NODE'
@@ -80,6 +92,8 @@ jobs:
           const j=JSON.parse(fs.readFileSync(p,'utf8'));
           j.identifier='com.explapp.pdftools';
           j.productName='90 PDF';
+          j.version=JSON.parse(fs.readFileSync('package.json','utf8')).version;
+          j.build.beforeBuildCommand='';
           fs.writeFileSync(p,JSON.stringify(j,null,2));
           NODE
       - name: Initialize Tauri Android project
@@ -92,14 +106,15 @@ jobs:
           CARGO_PROFILE_RELEASE_STRIP: 'symbols'
           CARGO_PROFILE_RELEASE_OPT_LEVEL: 'z'
           CARGO_INCREMENTAL: '0'
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: '-C link-arg=-Wl,-z,max-page-size=16384'
         run: npx tauri android build --apk --ci --target aarch64
       - name: Sign and verify Android APK
         shell: bash
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_BASE64: ${{ github.ref == 'refs/heads/main' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          ANDROID_KEY_ALIAS: ${{ github.ref == 'refs/heads/main' && secrets.ANDROID_KEY_ALIAS || '' }}
+          ANDROID_KEY_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ANDROID_KEY_PASSWORD || '' }}
         run: |
           set -euo pipefail
           OUT="src-tauri/gen/android/app/build/outputs/apk"
@@ -109,13 +124,18 @@ jobs:
           fi
           test -n "$UNSIGNED" || { echo "Release APK not found"; find "$OUT" -type f -name '*.apk'; exit 1; }
           mkdir -p /tmp/pdfcraft-signing "$OUT/signed"
+          chmod 700 /tmp/pdfcraft-signing
+          trap 'rm -rf /tmp/pdfcraft-signing' EXIT
+          SIGNING=temporary
           KEYSTORE=/tmp/pdfcraft-signing/release.jks
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
             test -n "$ANDROID_KEYSTORE_PASSWORD" && test -n "$ANDROID_KEY_ALIAS" && test -n "$ANDROID_KEY_PASSWORD" || { echo "Incomplete Android signing secrets"; exit 1; }
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
             chmod 600 "$KEYSTORE"
+            SIGNING=persistent
             echo "Using persistent release signing key from GitHub secrets."
           else
+            test -z "$ANDROID_KEYSTORE_PASSWORD$ANDROID_KEY_ALIAS$ANDROID_KEY_PASSWORD" || { echo "Incomplete Android signing secrets"; exit 1; }
             KEYSTORE=/tmp/pdfcraft-signing/test.jks
             ANDROID_KEYSTORE_PASSWORD=changeit
             ANDROID_KEY_PASSWORD=changeit
@@ -128,8 +148,8 @@ jobs:
           fi
           ZIPALIGN="$ANDROID_HOME/build-tools/35.0.0/zipalign"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$ZIPALIGN" -f -p 4 "$UNSIGNED" /tmp/pdfcraft-signing/aligned.apk
-          "$ZIPALIGN" -c -p 4 /tmp/pdfcraft-signing/aligned.apk
+          "$ZIPALIGN" -f -P 16 4 "$UNSIGNED" /tmp/pdfcraft-signing/aligned.apk
+          "$ZIPALIGN" -c -P 16 4 /tmp/pdfcraft-signing/aligned.apk
           "$APKSIGNER" sign --ks "$KEYSTORE" \
             --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
@@ -138,7 +158,17 @@ jobs:
             /tmp/pdfcraft-signing/aligned.apk
           "$APKSIGNER" verify --verbose --print-certs "$OUT/signed/90-pdf-arm64-signed.apk"
           unzip -t "$OUT/signed/90-pdf-arm64-signed.apk" >/dev/null
+          APK="$OUT/signed/90-pdf-arm64-signed.apk"
+          BADGING="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK")"
+          grep -F "package: name='com.explapp.pdftools'" <<<"$BADGING"
+          grep -F "native-code: 'arm64-v8a'" <<<"$BADGING"
+          grep -F "launchable-activity:" <<<"$BADGING"
           test "$(stat -c %s "$OUT/signed/90-pdf-arm64-signed.apk")" -gt 1000000
+          (
+            cd "$OUT/signed"
+            sha256sum 90-pdf-arm64-signed.apk > SHA256SUMS
+            printf 'COMMIT=%s\nRUN_ID=%s\nSIGNING=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$SIGNING" > build-info.txt
+          )
           rm -f "$UNSIGNED"
           echo "APK integrity, alignment, and signature verified."
       - name: Report APK size
@@ -149,7 +179,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: 90-pdf-android-test-signed
-          path: src-tauri/gen/android/app/build/outputs/apk/signed/*.apk
+          path: |
+            src-tauri/gen/android/app/build/outputs/apk/signed/90-pdf-arm64-signed.apk
+            src-tauri/gen/android/app/build/outputs/apk/signed/SHA256SUMS
+            src-tauri/gen/android/app/build/outputs/apk/signed/build-info.txt
           if-no-files-found: error
       - name: Upload Android build reports
         if: failure()

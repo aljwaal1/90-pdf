@@ -14,6 +14,7 @@ import { PDFErrorCode } from '@/types/pdf';
 import { BasePDFProcessor } from '../processor';
 import { loadPdfLib, loadPdfjs } from '../loader';
 import { redactPDF, type RedactionArea } from './redact';
+import { getTextRunBounds } from '../utils/text-run-bounds';
 
 export interface SmartRedactOptions {
   patterns: ('email' | 'phone' | 'idcard' | 'custom')[];
@@ -64,6 +65,7 @@ export class SmartDataRedactorProcessor extends BasePDFProcessor {
 
     const file = files[0];
 
+    let loadingTask: ReturnType<Awaited<ReturnType<typeof loadPdfjs>>['getDocument']> | undefined;
     try {
       this.updateProgress(10, 'Loading PDF documents...');
       const pdfjs = await loadPdfjs();
@@ -72,7 +74,8 @@ export class SmartDataRedactorProcessor extends BasePDFProcessor {
       const fileBytes = await file.arrayBuffer();
       
       // Load both PDFJS and PDF-Lib docs
-      const pdfjsDoc = await pdfjs.getDocument({ data: fileBytes.slice(0) }).promise;
+      loadingTask = pdfjs.getDocument({ data: fileBytes.slice(0), isEvalSupported: false });
+      const pdfjsDoc = await loadingTask.promise;
       const pdfLibDoc = await pdfLib.PDFDocument.load(fileBytes);
       const totalPages = pdfLibDoc.getPageCount();
 
@@ -87,9 +90,12 @@ export class SmartDataRedactorProcessor extends BasePDFProcessor {
       for (let i = 1; i <= totalPages; i++) {
         this.updateProgress(15 + (i - 1) * progressInterval, `Scanning & analyzing page ${i}...`);
 
+        if (this.checkCancelled()) {
+          return this.createErrorOutput(PDFErrorCode.PROCESSING_CANCELLED, 'Processing was cancelled.');
+        }
         const pdfjsPage = await pdfjsDoc.getPage(i);
-        const pdfLibPage = pdfLibDoc.getPage(i - 1);
-        const { width: pageWidth, height: pageHeight } = pdfLibPage.getSize();
+        const viewport = pdfjsPage.getViewport?.({ scale: 1 }) ?? pdfLibDoc.getPage(i - 1).getSize();
+        const { width: pageWidth, height: pageHeight } = viewport;
 
         // Extract text items with coordinates
         const textContent = await pdfjsPage.getTextContent();
@@ -99,7 +105,6 @@ export class SmartDataRedactorProcessor extends BasePDFProcessor {
           if (!('str' in item)) continue;
           
           const text = item.str;
-          const transform = item.transform; // [scaleX, skewY, skewX, scaleY, translateX, translateY]
           
           // Check patterns
           let isMatch = false;
@@ -111,7 +116,7 @@ export class SmartDataRedactorProcessor extends BasePDFProcessor {
                   break;
                 }
               }
-            } else if (pattern !== 'custom') {
+            } else if (pattern !== 'custom' && REGEX_PATTERNS[pattern]) {
               const regex = REGEX_PATTERNS[pattern];
               regex.lastIndex = 0;
               if (regex.test(text)) {
@@ -121,26 +126,12 @@ export class SmartDataRedactorProcessor extends BasePDFProcessor {
           }
 
           if (isMatch) {
-            // Coordinate mapping (PDFJS transform coordinates are bottom-left oriented)
-            const x = transform[4];
-            const y = transform[5];
-            const height = transform[3] || item.height || 12;
-            const width = item.width || (text.length * height * 0.6);
-
-            const pad = 2;
-            const canvasX = Math.max(0, x - pad);
-            const canvasY = Math.max(0, pageHeight - y - height - pad);
-            const canvasW = width + pad * 2;
-            const canvasH = height + pad * 2;
-
+            const bounds = getTextRunBounds(item, viewport);
             redactionAreas.push({
               id: `smart-${i}-${redactionAreas.length}`,
               type: 'rect',
               page: i,
-              x: canvasX,
-              y: canvasY,
-              width: canvasW,
-              height: canvasH,
+              ...bounds,
               pageWidth,
               pageHeight,
               style: redactOptions.redactColor ? 'custom-color' : 'blackout',
@@ -170,11 +161,13 @@ export class SmartDataRedactorProcessor extends BasePDFProcessor {
         );
         outputBlob = new Blob([finalPdfBytes as unknown as BlobPart], { type: 'application/pdf' });
       } else {
-        this.updateProgress(95, 'No sensitive data found, generating clean PDF...');
-        const pdfBytes = await pdfLibDoc.save({ useObjectStreams: true });
-        outputBlob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
+        return this.createErrorOutput(PDFErrorCode.INVALID_OPTIONS,
+          'No matching text was detected. No redaction was applied. Scanned pages require OCR first.');
       }
 
+      if (this.checkCancelled()) {
+        return this.createErrorOutput(PDFErrorCode.PROCESSING_CANCELLED, 'Processing was cancelled.');
+      }
       this.updateProgress(100, 'Complete!');
 
       return this.createSuccessOutput(outputBlob, `${file.name.replace(/\.pdf$/i, '')}_redacted.pdf`, {
@@ -188,6 +181,8 @@ export class SmartDataRedactorProcessor extends BasePDFProcessor {
         'Failed to redact PDF privacy data.',
         error instanceof Error ? error.message : 'Unknown error'
       );
+    } finally {
+      await loadingTask?.destroy?.().catch(() => undefined);
     }
   }
 

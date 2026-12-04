@@ -14,6 +14,8 @@ import type {
 import { PDFErrorCode } from '@/types/pdf';
 import { BasePDFProcessor } from '../processor';
 import { loadPdfjs, loadPdfLib } from '../loader';
+import { withBasePath } from '../../utils/path';
+import { ARABIC_FONT_PATH, ARABIC_SCRIPT, BIDI_FORMATTING, readBundledConversionFont } from '../utils/conversion-fonts';
 
 /**
  * Supported OCR languages
@@ -70,13 +72,26 @@ export const OCR_LANGUAGE_NAMES: Record<OCRLanguage, string> = {
   ori: 'Odia (Oriya)',
 };
 
-// Tesseract worker type
+type OCRBoundingBox = { x0: number; y0: number; x1: number; y1: number };
+type OCRWord = { text: string; bbox: OCRBoundingBox; confidence?: number };
+type OCRBlock = { paragraphs?: Array<{ lines?: Array<{ words?: OCRWord[] }> }> };
+type RecognizedData = { text?: string; words?: OCRWord[]; blocks?: OCRBlock[] | null };
+type PositionedWord = { text: string; confidence: number | null; x: number; y: number;
+  width: number; height: number; fontSize: number; angle: number };
+
 type TesseractWorker = {
-  loadLanguage?: (lang: string) => Promise<void>;
-  initialize?: (lang: string) => Promise<void>;
-  recognize: (image: string | HTMLCanvasElement, options?: any, output?: any) => Promise<{ data: { text: string; words?: any[]; blocks?: any[] } }>;
+  recognize: (image: HTMLCanvasElement, options: Record<string, never>, output: { text: true; blocks: true }) =>
+    Promise<{ data: RecognizedData }>;
   terminate: () => Promise<void>;
 };
+
+/** Tesseract v6 only supplies words through the blocks output. */
+export function getRecognizedWords(data: RecognizedData): OCRWord[] {
+  return data.words?.length ? data.words : (data.blocks ?? [])
+    .flatMap(block => block.paragraphs ?? [])
+    .flatMap(paragraph => paragraph.lines ?? [])
+    .flatMap(line => line.words ?? []);
+}
 
 /**
  * Read File or Blob as Uint8Array reliably across browsers, Node, and jsdom
@@ -192,7 +207,7 @@ export function generateJsonOutput(
     languages: string[];
     totalWords: number;
     totalChars: number;
-    avgConfidence: number;
+    avgConfidence: number | null;
   }
 ): string {
   return JSON.stringify(
@@ -328,6 +343,13 @@ export class OCRProcessor extends BasePDFProcessor {
       languages,
     };
 
+    if (!languages.every(language => Object.hasOwn(OCR_LANGUAGE_NAMES, language)) ||
+        !Array.isArray(ocrOptions.pages) || !Number.isFinite(ocrOptions.scale) ||
+        ocrOptions.scale < 0.5 || ocrOptions.scale > 6 ||
+        !['text', 'searchable-pdf', 'markdown', 'json'].includes(ocrOptions.outputFormat)) {
+      return this.createErrorOutput(PDFErrorCode.INVALID_OPTIONS, 'Invalid OCR language, pages, scale or output format.');
+    }
+
     // Validate input files
     if (!files || files.length === 0) {
       return this.createErrorOutput(
@@ -356,6 +378,7 @@ export class OCRProcessor extends BasePDFProcessor {
       );
     }
 
+    let loadingTask: ReturnType<Awaited<ReturnType<typeof loadPdfjs>>['getDocument']> | undefined;
     try {
       this.updateProgress(5, 'Loading libraries...');
 
@@ -392,12 +415,13 @@ export class OCRProcessor extends BasePDFProcessor {
       }
 
       // Load the PDF document into PDF.js
-      const pdf = await pdfjs.getDocument({ data: pdfBytesToLoad }).promise;
+      loadingTask = pdfjs.getDocument({ data: pdfBytesToLoad });
+      const pdf = await loadingTask.promise;
       const totalPages = pdf.numPages;
 
       // Determine which pages to OCR
       const pagesToOCR = ocrOptions.pages.length > 0
-        ? ocrOptions.pages.filter(p => p >= 1 && p <= totalPages)
+        ? [...new Set(ocrOptions.pages.filter(p => Number.isInteger(p) && p >= 1 && p <= totalPages))]
         : Array.from({ length: totalPages }, (_, i) => i + 1);
 
       if (pagesToOCR.length === 0) {
@@ -412,7 +436,7 @@ export class OCRProcessor extends BasePDFProcessor {
       this.updateProgress(25, `Processing ${pagesToOCR.length} page(s)...`);
 
       const textResults: string[] = [];
-      const ocrPagesData: Array<{ pageNum: number; words: any[] }> = [];
+      const ocrPagesData: Array<{ pageNum: number; text: string; words: PositionedWord[] }> = [];
       const progressPerPage = 70 / pagesToOCR.length;
 
       for (let i = 0; i < pagesToOCR.length; i++) {
@@ -432,16 +456,14 @@ export class OCRProcessor extends BasePDFProcessor {
           `OCR processing page ${pageNum} of ${totalPages}...`
         );
 
-        try {
-          const pageData = await this.ocrPage(pdf, pageNum, ocrOptions);
-          textResults.push(`--- Page ${pageNum} ---\n${pageData.text}`);
-          ocrPagesData.push({ pageNum, words: pageData.words });
-        } catch (error) {
-          textResults.push(`--- Page ${pageNum} ---\n[OCR Error: ${error instanceof Error ? error.message : 'Unknown error'}]`);
-        }
+        const pageData = await this.ocrPage(pdf, pageNum, ocrOptions);
+        textResults.push(`--- Page ${pageNum} ---\n${pageData.text}`);
+        ocrPagesData.push({ pageNum, ...pageData });
       }
 
-      await this.terminateTesseract();
+      if (this.checkCancelled()) {
+        return this.createErrorOutput(PDFErrorCode.PROCESSING_CANCELLED, 'Processing was cancelled.');
+      }
 
       this.updateProgress(95, 'Generating output...');
 
@@ -461,7 +483,7 @@ export class OCRProcessor extends BasePDFProcessor {
           }
         }
       }
-      const avgConfidence = confidenceCount > 0 ? Math.round(confidenceSum / confidenceCount) : 92;
+      const avgConfidence = confidenceCount > 0 ? Math.round(confidenceSum / confidenceCount) : null;
 
       // Generate output based on format
       let blob: Blob;
@@ -474,22 +496,14 @@ export class OCRProcessor extends BasePDFProcessor {
         outputFilename = `${baseName}_ocr.txt`;
       } else if (ocrOptions.outputFormat === 'markdown') {
         const mdText = generateMarkdownOutput(
-          ocrPagesData.map((p, idx) => ({
-            pageNum: p.pageNum,
-            text: textResults[idx] ? textResults[idx].replace(/^--- Page \d+ ---\n/, '') : '',
-            words: p.words,
-          })),
+          ocrPagesData,
           file.name
         );
         blob = new Blob([mdText], { type: 'text/markdown;charset=utf-8' });
         outputFilename = `${baseName}_ocr.md`;
       } else if (ocrOptions.outputFormat === 'json') {
         const jsonText = generateJsonOutput(
-          ocrPagesData.map((p, idx) => ({
-            pageNum: p.pageNum,
-            text: textResults[idx] ? textResults[idx].replace(/^--- Page \d+ ---\n/, '') : '',
-            words: p.words,
-          })),
+          ocrPagesData,
           {
             fileName: file.name,
             languages: ocrOptions.languages,
@@ -502,10 +516,17 @@ export class OCRProcessor extends BasePDFProcessor {
         outputFilename = `${baseName}_ocr.json`;
       } else {
         // For searchable PDF, create a PDF with the extracted text layer
+        if (!totalWords) {
+          return this.createErrorOutput(PDFErrorCode.PROCESSING_FAILED,
+            'No searchable text was recognized. Check image quality and OCR language.');
+        }
         blob = await this.createSearchablePDF(effectiveFileForSearchable, ocrPagesData, ocrOptions);
         outputFilename = `${baseName}_searchable.pdf`;
       }
 
+      if (this.checkCancelled()) {
+        return this.createErrorOutput(PDFErrorCode.PROCESSING_CANCELLED, 'Processing was cancelled.');
+      }
       this.updateProgress(100, 'Complete!');
 
       return this.createSuccessOutput(blob, outputFilename, {
@@ -519,12 +540,17 @@ export class OCRProcessor extends BasePDFProcessor {
       });
 
     } catch (error) {
-      await this.terminateTesseract();
+      if (this.checkCancelled()) {
+        return this.createErrorOutput(PDFErrorCode.PROCESSING_CANCELLED, 'Processing was cancelled.');
+      }
       return this.createErrorOutput(
         PDFErrorCode.PROCESSING_FAILED,
         'Failed to perform OCR on file.',
         error instanceof Error ? error.message : 'Unknown error'
       );
+    } finally {
+      try { await this.terminateTesseract(); } catch { /* release is best effort */ }
+      try { await loadingTask?.destroy?.(); } catch { /* release is best effort */ }
     }
   }
 
@@ -548,12 +574,15 @@ export class OCRProcessor extends BasePDFProcessor {
         if (typeof document !== 'undefined') {
           const img = new Image();
           const blobUrl = URL.createObjectURL(file);
-          await new Promise((resolve, reject) => {
-            img.onload = resolve;
-            img.onerror = reject;
-            img.src = blobUrl;
-          });
-          URL.revokeObjectURL(blobUrl);
+          try {
+            await new Promise((resolve, reject) => {
+              img.onload = resolve;
+              img.onerror = reject;
+              img.src = blobUrl;
+            });
+          } finally {
+            URL.revokeObjectURL(blobUrl);
+          }
 
           const canvas = document.createElement('canvas');
           canvas.width = img.naturalWidth || img.width;
@@ -596,7 +625,14 @@ export class OCRProcessor extends BasePDFProcessor {
     const Tesseract = await import('tesseract.js');
     const langString = languages && languages.length > 0 ? languages.join('+') : 'eng';
 
+    const runtimeOptions = typeof window !== 'undefined' ? {
+      workerPath: withBasePath('/ocr/runtime/worker.min.js'),
+      corePath: withBasePath('/ocr/runtime'),
+      workerBlobURL: false,
+      ...(languages.every(lang => lang === 'ara' || lang === 'eng') ? { langPath: withBasePath('/ocr/models') } : {}),
+    } : {};
     this.tesseractWorker = await Tesseract.createWorker(langString, 1, {
+      ...runtimeOptions,
       logger: (m: any) => {
         if (m && m.status) {
           const percent = typeof m.progress === 'number' ? Math.round(m.progress * 100) : 0;
@@ -613,10 +649,9 @@ export class OCRProcessor extends BasePDFProcessor {
    * Terminate Tesseract worker
    */
   private async terminateTesseract(): Promise<void> {
-    if (this.tesseractWorker) {
-      await this.tesseractWorker.terminate();
-      this.tesseractWorker = null;
-    }
+    const worker = this.tesseractWorker;
+    this.tesseractWorker = null;
+    if (worker) await worker.terminate();
   }
 
   /**
@@ -626,76 +661,57 @@ export class OCRProcessor extends BasePDFProcessor {
     pdf: any,
     pageNum: number,
     options: OCROptions
-  ): Promise<{ text: string; words: any[] }> {
+  ): Promise<{ text: string; words: PositionedWord[] }> {
     if (!this.tesseractWorker) {
       throw new Error('Tesseract worker not initialized');
     }
 
     const page = await pdf.getPage(pageNum);
-    const viewport = page.getViewport({ scale: options.scale });
+    const unit = page.getViewport({ scale: 1 });
+    const scale = Math.min(options.scale, 8192 / Math.max(unit.width, unit.height),
+      Math.sqrt(12_000_000 / (unit.width * unit.height)));
+    const viewport = page.getViewport({ scale });
 
-    // Create canvas
     const canvas = document.createElement('canvas');
-    canvas.width = viewport.width;
-    canvas.height = viewport.height;
+    canvas.width = Math.max(1, Math.floor(viewport.width));
+    canvas.height = Math.max(1, Math.floor(viewport.height));
 
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('Failed to get canvas context');
+    try {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Failed to get canvas context.');
+
+      await page.render({ canvasContext: ctx, viewport, background: '#ffffff' }).promise;
+
+      if (options.enhanceContrast !== false) preprocessCanvas(canvas);
+      const result = await this.tesseractWorker.recognize(canvas, {}, { text: true, blocks: true });
+      const coordinate = typeof viewport.convertToPdfPoint === 'function'
+        ? (x: number, y: number) => viewport.convertToPdfPoint(x, y)
+        : (x: number, y: number) => [x / scale, unit.height - y / scale];
+      const words: PositionedWord[] = getRecognizedWords(result.data)
+        .filter(w => w.text?.replace(BIDI_FORMATTING, '').trim() && w.bbox &&
+          [w.bbox.x0, w.bbox.y0, w.bbox.x1, w.bbox.y1].every(Number.isFinite) &&
+          w.bbox.x1 > w.bbox.x0 && w.bbox.y1 > w.bbox.y0)
+        .map(w => {
+          const { x0, y0, x1, y1 } = w.bbox;
+          const [x, y] = coordinate(x0, y1);
+          const [rightX, rightY] = coordinate(x1, y1);
+          const height = (y1 - y0) / scale;
+          return {
+            text: w.text.replace(BIDI_FORMATTING, ''),
+            confidence: typeof w.confidence === 'number' && Number.isFinite(w.confidence)
+              ? Math.round(w.confidence) : null,
+            x, y,
+            width: Math.hypot(rightX - x, rightY - y),
+            height,
+            fontSize: Math.max(4, height * 0.85),
+            angle: Math.atan2(rightY - y, rightX - x) * 180 / Math.PI,
+          };
+        });
+      return { text: result.data.text ?? '', words };
+    } finally {
+      page.cleanup?.();
+      canvas.width = canvas.height = 0;
     }
-
-    // Fill with white background
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // Render PDF page to canvas
-    await page.render({
-      canvasContext: ctx,
-      viewport: viewport,
-    }).promise;
-
-    // Apply smart image contrast enhancement if enabled (reduces noise on receipts/scans)
-    if (options.enhanceContrast !== false) {
-      preprocessCanvas(canvas);
-    }
-
-    // Perform OCR with explicit blocks/hocr requests to ensure word coordinates are extracted
-    const result = await (this.tesseractWorker as any).recognize(
-      canvas,
-      {},
-      { text: true, blocks: true, hocr: true }
-    );
-    
-    // Coordinate conversion from canvas space to PDF coordinate space (y-flipped)
-    const pdfViewport = page.getViewport({ scale: 1.0 });
-    const pageHeight = pdfViewport.height;
-
-    const rawWords = result.data.words || [];
-    const words = rawWords.map((w: any) => {
-      const bbox = w.bbox || { x0: 0, y0: 0, x1: 0, y1: 0 };
-      const { x0, y0, x1, y1 } = bbox;
-      const scale = options.scale;
-      
-      const pdfX = x0 / scale;
-      const pdfY = pageHeight - (y1 / scale);
-      const pdfWidth = (x1 - x0) / scale;
-      const pdfHeight = (y1 - y0) / scale;
-
-      return {
-        text: w.text,
-        confidence: typeof w.confidence === 'number' ? Math.round(w.confidence) : 90,
-        x: pdfX,
-        y: pdfY,
-        width: pdfWidth,
-        height: pdfHeight,
-        fontSize: Math.max(5, pdfHeight * 0.85),
-      };
-    });
-
-    return {
-      text: result.data.text || '',
-      words,
-    };
   }
 
   /**
@@ -703,7 +719,7 @@ export class OCRProcessor extends BasePDFProcessor {
    */
   private async createSearchablePDF(
     originalFile: File,
-    ocrPagesData: Array<{ pageNum: number; words: any[] }>,
+    ocrPagesData: Array<{ pageNum: number; words: PositionedWord[] }>,
     options: OCROptions
   ): Promise<Blob> {
     const pdfLib = await loadPdfLib();
@@ -712,89 +728,51 @@ export class OCRProcessor extends BasePDFProcessor {
     const fileBytes = await readFileAsUint8Array(originalFile);
     const pdfDoc = await pdfLib.PDFDocument.load(fileBytes);
 
-    // Register fontkit and load Unicode font for non-Latin characters (Chinese, Japanese, Korean, etc.)
-    let unicodeFont: any = null;
-    try {
+    const standardFont = await pdfDoc.embedFont(pdfLib.StandardFonts.Helvetica);
+    const wordTexts = ocrPagesData.flatMap(page => page.words.map(word => word.text.trim()));
+    const needsArabic = wordTexts.some(text => ARABIC_SCRIPT.test(text));
+    const needsOtherUnicode = wordTexts.some(text => !ARABIC_SCRIPT.test(text) && /[^\u0020-\u007E]/.test(text));
+    let arabicFont: typeof standardFont | undefined;
+    let unicodeFont: typeof standardFont | undefined;
+    if (needsArabic || needsOtherUnicode) {
       const fontkit = await import('@pdf-lib/fontkit');
       pdfDoc.registerFontkit(fontkit.default || fontkit);
-
-      let fontBuffer: ArrayBuffer | null = null;
-      if (typeof window !== 'undefined') {
-        try {
-          const res = await fetch('/fonts/NotoSansSC-Regular.ttf');
-          if (res.ok) {
-            fontBuffer = await res.arrayBuffer();
-          }
-        } catch {
-          // ignore
-        }
-      } else if (typeof process !== 'undefined' && process.versions && process.versions.node) {
-        try {
-          const fs = await import('fs');
-          const path = await import('path');
-          const localPath = path.resolve(process.cwd(), 'public/fonts/NotoSansSC-Regular.ttf');
-          if (fs.existsSync(localPath)) {
-            const fileBuf = fs.readFileSync(localPath);
-            fontBuffer = fileBuf.buffer.slice(fileBuf.byteOffset, fileBuf.byteOffset + fileBuf.byteLength);
-          }
-        } catch {
-          // ignore
-        }
+      if (needsArabic) {
+        arabicFont = await pdfDoc.embedFont(await readBundledConversionFont(ARABIC_FONT_PATH), { subset: true });
       }
-
-      if (fontBuffer) {
-        unicodeFont = await pdfDoc.embedFont(fontBuffer, { subset: false });
+      if (needsOtherUnicode) {
+        unicodeFont = await pdfDoc.embedFont(await readBundledConversionFont('/fonts/NotoSansSC-Regular.ttf'));
       }
-    } catch (fontErr) {
-      console.warn('[OCR] Unicode font embedding not available, falling back to standard font', fontErr);
     }
 
-    const standardFont = await pdfDoc.embedFont(pdfLib.StandardFonts.Helvetica);
+    const fontCodePoints = new Map<typeof standardFont, Set<number>>();
+    const fontCovers = (font: typeof standardFont, text: string) => {
+      let codePoints = fontCodePoints.get(font);
+      if (!codePoints) {
+        codePoints = new Set(font.getCharacterSet());
+        fontCodePoints.set(font, codePoints);
+      }
+      return [...text].every(ch => codePoints.has(ch.codePointAt(0)!));
+    };
 
     for (const pageData of ocrPagesData) {
-      const pageIdx = pageData.pageNum - 1;
-      if (pageIdx >= pdfDoc.getPageCount()) continue;
-
-      const page = pdfDoc.getPage(pageIdx);
-
-      // Draw invisible text items
-      for (const w of pageData.words) {
-        const text = (w.text || '').trim();
-        if (!text) continue;
-
-        // Check if text contains non-ASCII characters
-        const isNonAscii = /[^\u0020-\u007E]/.test(text);
-        const fontToUse = (isNonAscii && unicodeFont) ? unicodeFont : standardFont;
-
-        try {
-          page.drawText(text, {
-            x: Math.max(0, w.x),
-            y: Math.max(0, w.y),
-            size: Math.max(4, Math.min(72, w.fontSize)),
-            font: fontToUse,
-            color: pdfLib.rgb(0, 0, 0),
-            opacity: 0.0, // Totally invisible text overlay
-          });
-        } catch (e) {
-          // Fallback: try drawing safe ASCII version if possible
-          if (fontToUse !== standardFont) {
-            try {
-              const asciiOnly = text.replace(/[^\u0020-\u007E]/g, ' ');
-              if (asciiOnly.trim()) {
-                page.drawText(asciiOnly, {
-                  x: Math.max(0, w.x),
-                  y: Math.max(0, w.y),
-                  size: Math.max(4, Math.min(72, w.fontSize)),
-                  font: standardFont,
-                  color: pdfLib.rgb(0, 0, 0),
-                  opacity: 0.0,
-                });
-              }
-            } catch {
-              // skip unencodable character safely
-            }
-          }
+      const page = pdfDoc.getPage(pageData.pageNum - 1);
+      for (const word of pageData.words) {
+        const text = word.text.trim();
+        const font = ARABIC_SCRIPT.test(text) ? arabicFont :
+          fontCovers(standardFont, text) ? standardFont : unicodeFont;
+        if (!font || !fontCovers(font, text)) {
+          throw new Error('A recognized script is not covered by the bundled PDF fonts. Export UTF-8 text instead.');
         }
+        // Coherent PDF coordinates matter when the input page was rotated or cropped.
+        // Size is constrained to its original search hit box, but text stays invisible.
+        const widthAtOne = font.widthOfTextAtSize(text, 1);
+        const size = Math.max(1, Math.min(72, word.fontSize, word.width / Math.max(widthAtOne, 0.01)));
+        page.drawText(text, {
+          x: word.x, y: word.y, size, font,
+          rotate: pdfLib.degrees(word.angle),
+          color: pdfLib.rgb(0, 0, 0), opacity: 0,
+        });
       }
     }
 

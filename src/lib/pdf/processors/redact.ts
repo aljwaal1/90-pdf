@@ -5,9 +5,11 @@
  * with irreversible physical rasterization and deep metadata sanitization.
  */
 
+import * as pdfLib from 'pdf-lib';
 import { PDFDocument, PDFName, rgb } from 'pdf-lib';
 import { loadPdfjs } from '../loader';
 import { PDFJS_CONFIG } from '../config';
+import { pruneUnreachablePdfObjects, visitPdfDictionaries } from '../utils/prune-objects';
 import { withBasePath } from '../../utils/path';
 
 export type RedactionStyle = 'blackout' | 'whiteout' | 'mosaic' | 'blur' | 'custom-color';
@@ -519,219 +521,186 @@ export async function redactPDF(
 
   const arrayBuffer = file instanceof File ? await file.arrayBuffer() : file;
   const pdfjsLib = await loadPdfjs();
-  const pdfDocProxy = await pdfjsLib.getDocument({
+  const loadingTask = pdfjsLib.getDocument({
     data: arrayBuffer.slice(0),
     cMapUrl: withBasePath(PDFJS_CONFIG.cMapUrl),
     cMapPacked: PDFJS_CONFIG.cMapPacked,
     standardFontDataUrl: withBasePath(PDFJS_CONFIG.standardFontDataUrl),
     disableFontFace: false,
     useSystemFonts: true,
-  }).promise;
-
-  let originalPdfDoc: PDFDocument | null = null;
+    isEvalSupported: false,
+  });
   try {
-    originalPdfDoc = await PDFDocument.load(arrayBuffer.slice(0), { ignoreEncryption: true });
-  } catch (loadErr) {
-    console.warn('pdf-lib failed to load original vector document, falling back to full rasterization:', loadErr);
-  }
-
-  const newPdfDoc = await PDFDocument.create();
-  const totalPages = pdfDocProxy.numPages;
-
-  for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
-    const pageIndex = pageNum - 1;
-    const progressPercent = Math.round(10 + (pageIndex / totalPages) * 75);
-    onProgress?.(progressPercent, `正在处理第 ${pageNum} / ${totalPages} 页...`);
-
-    const pageRedactions = redactionsByPage[pageNum] || [];
-    const shouldRasterize = pageRedactions.length > 0 || flattenAllPages || !originalPdfDoc;
-
-    if (!shouldRasterize && originalPdfDoc) {
-      try {
-        const [copiedPage] = await newPdfDoc.copyPages(originalPdfDoc, [pageIndex]);
-        newPdfDoc.addPage(copiedPage);
-        continue;
-      } catch (copyErr) {
-        console.warn(`Vector copy failed for page ${pageNum}, falling back to rasterization:`, copyErr);
+    const pdfDocProxy = await loadingTask.promise;
+    for (const [page, areas] of Object.entries(redactionsByPage)) {
+      const number = Number(page);
+      if (!Number.isInteger(number) || number < 1 || number > pdfDocProxy.numPages || !Array.isArray(areas)) {
+        throw new Error('A selected redaction refers to a page that does not exist.');
       }
     }
 
-    // Rasterize with PDF.js to guarantee 100% irreversible destruction of underlying text/objects
-    const pageProxy = await pdfDocProxy.getPage(pageNum);
-    const defaultViewport = pageProxy.getViewport({ scale: 1.0 });
-
-    // Guard against oversized canvas exceeding browser texture limits
-    const MAX_CANVAS_DIM = 4096;
-    let actualScale = renderScale;
-    const maxDim = Math.max(defaultViewport.width, defaultViewport.height) * actualScale;
-    if (maxDim > MAX_CANVAS_DIM) {
-      actualScale = MAX_CANVAS_DIM / Math.max(defaultViewport.width, defaultViewport.height);
+    let originalPdfDoc: PDFDocument | null = null;
+    try {
+      originalPdfDoc = await PDFDocument.load(arrayBuffer.slice(0), { ignoreEncryption: false });
+    } catch (loadErr) {
+      console.warn('pdf-lib failed to load original vector document, falling back to full rasterization:', loadErr);
     }
 
-    const viewport = pageProxy.getViewport({ scale: actualScale });
+    const newPdfDoc = await PDFDocument.create();
+    const totalPages = pdfDocProxy.numPages;
 
-    const offscreenCanvas = document.createElement('canvas');
-    offscreenCanvas.width = Math.floor(viewport.width);
-    offscreenCanvas.height = Math.floor(viewport.height);
+    for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+      const pageIndex = pageNum - 1;
+      const progressPercent = Math.round(10 + (pageIndex / totalPages) * 75);
+      onProgress?.(progressPercent, `正在处理第 ${pageNum} / ${totalPages} 页...`);
 
-    const ctx = offscreenCanvas.getContext('2d', {
-      alpha: false,
-      willReadFrequently: true,
-    });
+      const pageRedactions = redactionsByPage[pageNum] || [];
+      const shouldRasterize = pageRedactions.length > 0 || flattenAllPages || !originalPdfDoc;
 
-    if (!ctx) {
-      throw new Error(`Failed to initialize 2D context for page ${pageNum}`);
-    }
+      if (!shouldRasterize && originalPdfDoc) {
+        try {
+          const [copiedPage] = await newPdfDoc.copyPages(originalPdfDoc, [pageIndex]);
+          newPdfDoc.addPage(copiedPage);
+          continue;
+        } catch (copyErr) {
+          console.warn(`Vector copy failed for page ${pageNum}, falling back to rasterization:`, copyErr);
+        }
+      }
 
-    // Fill white background
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, offscreenCanvas.width, offscreenCanvas.height);
+      // Rasterize with PDF.js to guarantee 100% irreversible destruction of underlying text/objects
+      const pageProxy = await pdfDocProxy.getPage(pageNum);
+      const defaultViewport = pageProxy.getViewport({ scale: 1.0 });
 
-    // Render original page
-    await pageProxy.render({
-      canvasContext: ctx,
-      viewport,
-      intent: 'display',
-    }).promise;
+      // Guard against oversized canvas exceeding browser texture limits
+      const MAX_CANVAS_DIM = 4096;
+      let actualScale = renderScale;
+      const maxDim = Math.max(defaultViewport.width, defaultViewport.height) * actualScale;
+      if (maxDim > MAX_CANVAS_DIM) {
+        actualScale = MAX_CANVAS_DIM / Math.max(defaultViewport.width, defaultViewport.height);
+      }
 
-    // Apply all redactions
-    for (const area of pageRedactions) {
-      renderRedactionAreaOnCanvas(ctx, area, offscreenCanvas.width, offscreenCanvas.height);
-    }
+      const viewport = pageProxy.getViewport({ scale: actualScale });
 
-    // Export canvas to JPEG blob
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      if (typeof offscreenCanvas.toBlob === 'function') {
-        offscreenCanvas.toBlob(
-          (b) => {
-            if (b) {
-              resolve(b);
-            } else {
-              // Try toDataURL fallback if toBlob returns null
-              try {
-                const dataUrl = offscreenCanvas.toDataURL('image/jpeg', outputQuality);
-                const base64Data = dataUrl.split(',')[1];
-                if (base64Data) {
-                  const binaryStr = atob(base64Data);
-                  const len = binaryStr.length;
-                  const u8arr = new Uint8Array(len);
-                  for (let i = 0; i < len; i++) {
-                    u8arr[i] = binaryStr.charCodeAt(i);
+      const offscreenCanvas = document.createElement('canvas');
+      offscreenCanvas.width = Math.max(1, Math.ceil(viewport.width));
+      offscreenCanvas.height = Math.max(1, Math.ceil(viewport.height));
+
+      const ctx = offscreenCanvas.getContext('2d', {
+        alpha: false,
+        willReadFrequently: true,
+      });
+
+      if (!ctx) {
+        throw new Error(`Failed to initialize 2D context for page ${pageNum}`);
+      }
+
+      // Fill white background
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, offscreenCanvas.width, offscreenCanvas.height);
+
+      // Render original page
+      await pageProxy.render({
+        canvasContext: ctx,
+        viewport,
+        intent: 'display',
+      }).promise;
+
+      // Apply all redactions
+      for (const area of pageRedactions) {
+        renderRedactionAreaOnCanvas(ctx, area, offscreenCanvas.width, offscreenCanvas.height);
+      }
+
+      // Export canvas to JPEG blob
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        if (typeof offscreenCanvas.toBlob === 'function') {
+          offscreenCanvas.toBlob(
+            (b) => {
+              if (b) {
+                resolve(b);
+              } else {
+                // Try toDataURL fallback if toBlob returns null
+                try {
+                  const dataUrl = offscreenCanvas.toDataURL('image/jpeg', outputQuality);
+                  const base64Data = dataUrl.split(',')[1];
+                  if (base64Data) {
+                    const binaryStr = atob(base64Data);
+                    const len = binaryStr.length;
+                    const u8arr = new Uint8Array(len);
+                    for (let i = 0; i < len; i++) {
+                      u8arr[i] = binaryStr.charCodeAt(i);
+                    }
+                    resolve(new Blob([u8arr], { type: 'image/jpeg' }));
+                    return;
                   }
-                  resolve(new Blob([u8arr], { type: 'image/jpeg' }));
-                  return;
+                } catch {
+                  // Ignore fallback error
                 }
-              } catch {
-                // Ignore fallback error
+                reject(new Error('Canvas image conversion failed'));
               }
-              reject(new Error('Canvas image conversion failed'));
-            }
-          },
-          'image/jpeg',
-          outputQuality
-        );
-      } else {
-        try {
-          const dataUrl = offscreenCanvas.toDataURL('image/jpeg', outputQuality);
-          const base64Data = dataUrl.split(',')[1];
-          if (!base64Data) throw new Error('Empty dataURL');
-          const binaryStr = atob(base64Data);
-          const len = binaryStr.length;
-          const u8arr = new Uint8Array(len);
-          for (let i = 0; i < len; i++) {
-            u8arr[i] = binaryStr.charCodeAt(i);
-          }
-          resolve(new Blob([u8arr], { type: 'image/jpeg' }));
-        } catch (err) {
-          reject(new Error(`Canvas image conversion failed: ${err instanceof Error ? err.message : 'toBlob unsupported'}`));
-        }
-      }
-    });
-
-    const imageBytes = await blob.arrayBuffer();
-    const embeddedImage = await newPdfDoc.embedJpg(imageBytes);
-
-    // Get original PDF page dimensions in points (rotation-aware)
-    const origW = defaultViewport.width;
-    const origH = defaultViewport.height;
-
-    const newPage = newPdfDoc.addPage([origW, origH]);
-    newPage.drawImage(embeddedImage, {
-      x: 0,
-      y: 0,
-      width: origW,
-      height: origH,
-    });
-  }
-
-  onProgress?.(88, 'Enforcing security and cleaning metadata...');
-
-  // Deep sanitization: strip metadata & XMP streams
-  if (stripMetadata) {
-    try {
-      const infoDict = (newPdfDoc as any).getInfoDict?.();
-      if (infoDict) {
-        const allKeys = infoDict.keys?.() || [];
-        allKeys.forEach((key: any) => {
+            },
+            'image/jpeg',
+            outputQuality
+          );
+        } else {
           try {
-            infoDict.delete(key);
-          } catch {
-            // Ignore individual key deletion errors
+            const dataUrl = offscreenCanvas.toDataURL('image/jpeg', outputQuality);
+            const base64Data = dataUrl.split(',')[1];
+            if (!base64Data) throw new Error('Empty dataURL');
+            const binaryStr = atob(base64Data);
+            const len = binaryStr.length;
+            const u8arr = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+              u8arr[i] = binaryStr.charCodeAt(i);
+            }
+            resolve(new Blob([u8arr], { type: 'image/jpeg' }));
+          } catch (err) {
+            reject(new Error(`Canvas image conversion failed: ${err instanceof Error ? err.message : 'toBlob unsupported'}`));
           }
-        });
-      }
-
-      newPdfDoc.setTitle('');
-      newPdfDoc.setAuthor('');
-      newPdfDoc.setSubject('');
-      newPdfDoc.setKeywords([]);
-      newPdfDoc.setCreator('');
-      newPdfDoc.setProducer('PDFCraft');
-
-      // Purge XMP Metadata stream from catalog
-      try {
-        const catalogDict = (newPdfDoc.catalog as any).dict;
-        if (catalogDict?.has(PDFName.of('Metadata'))) {
-          catalogDict.delete(PDFName.of('Metadata'));
         }
-      } catch (xmpErr) {
-        console.warn('XMP cleanup error:', xmpErr);
-      }
-    } catch (metaErr) {
-      console.warn('Metadata stripping failed:', metaErr);
+      });
+
+      const imageBytes = await blob.arrayBuffer();
+      offscreenCanvas.width = offscreenCanvas.height = 0;
+      pageProxy.cleanup();
+      const embeddedImage = await newPdfDoc.embedJpg(imageBytes);
+
+      // Get original PDF page dimensions in points (rotation-aware)
+      const origW = defaultViewport.width;
+      const origH = defaultViewport.height;
+
+      const newPage = newPdfDoc.addPage([origW, origH]);
+      newPage.drawImage(embeddedImage, {
+        x: 0,
+        y: 0,
+        width: origW,
+        height: origH,
+      });
     }
-  }
 
-  // Purge annotations & interactive form scripts
-  if (purgeAnnotations) {
-    try {
-      const pages = newPdfDoc.getPages();
-      for (const page of pages) {
-        try {
-          page.node.delete(PDFName.of('Annots'));
-        } catch {
-          // Page may not have Annots
-        }
-      }
+    onProgress?.(88, 'Enforcing security and cleaning metadata...');
 
-      try {
-        const catalogDict = (newPdfDoc.catalog as any).dict;
-        if (catalogDict?.has(PDFName.of('AcroForm'))) {
-          catalogDict.delete(PDFName.of('AcroForm'));
-        }
-      } catch {
-        // Ignore AcroForm deletion failure
-      }
-    } catch (annotErr) {
-      console.warn('Annotation cleanup error:', annotErr);
+    if (stripMetadata) {
+      delete newPdfDoc.context.trailerInfo.Info;
+      visitPdfDictionaries(newPdfDoc, pdfLib, dict => {
+        dict.delete(PDFName.of('Metadata'));
+        dict.delete(PDFName.of('PieceInfo'));
+      });
     }
+
+    if (purgeAnnotations) {
+      for (const page of newPdfDoc.getPages()) page.node.delete(PDFName.of('Annots'));
+      newPdfDoc.catalog.delete(PDFName.of('AcroForm'));
+    }
+    pruneUnreachablePdfObjects(newPdfDoc, pdfLib);
+
+    onProgress?.(95, 'Generating finalized secure PDF...');
+    const finalPdfBytes = await newPdfDoc.save();
+
+    onProgress?.(100, 'Redaction completed successfully!');
+    return finalPdfBytes;
+  } finally {
+    await loadingTask.destroy().catch(() => undefined);
   }
-
-  onProgress?.(95, 'Generating finalized secure PDF...');
-  const finalPdfBytes = await newPdfDoc.save();
-
-  onProgress?.(100, 'Redaction completed successfully!');
-  return finalPdfBytes;
 }
 
 export type RedactionOptions = RedactOptions;

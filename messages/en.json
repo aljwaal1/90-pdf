@@ -1,7 +1,59 @@
 {
+  "workspace": {
+    "title": "PDF workspace",
+    "subtitle": "Open a document or start with a blank page.",
+    "openPdf": "Open PDF",
+    "createPdf": "Create PDF",
+    "openStudio": "Open Studio",
+    "newPdfName": "Untitled.pdf",
+    "openFailed": "Could not open the selected PDF. Check access to the file and try again.",
+    "openTooLarge": "The selected PDF exceeds the Android import limit. Try a smaller document.",
+    "createFailed": "Could not create the PDF. Please try again.",
+    "searchLabel": "Search PDF tools",
+    "searchPlaceholder": "Search tools, e.g. merge or compress",
+    "clearSearch": "Clear search",
+    "openSearch": "Open search",
+    "closeSearch": "Close search",
+    "noSearchResults": "No tools match your search.",
+    "categories": "Browse by category",
+    "popular": "Popular tools",
+    "allTools": "All tools",
+    "favorites": "Favorites",
+    "noFavorites": "Tap the star beside a tool to keep it here.",
+    "recents": "Recent files",
+    "noRecent": "No file activity yet.",
+    "filesDescription": "Open a PDF from your device. The history below stores names, sizes and dates, not copies of your documents.",
+    "removeRecent": "Remove {name} from history",
+    "clearHistory": "Clear history",
+    "confirmHistoryClear": "Clear all recent file entries? This does not delete your files.",
+    "confirmClear": "Clear all entries",
+    "cancel": "Cancel",
+    "loading": "Loading…",
+    "language": "Language",
+    "appearance": "Appearance",
+    "theme": {
+      "system": "System default",
+      "light": "Light",
+      "dark": "Dark"
+    },
+    "switchLight": "Switch to light mode",
+    "switchDark": "Switch to dark mode",
+    "skipToContent": "Skip to main content",
+    "menuOpen": "Open menu",
+    "menuClose": "Close menu",
+    "navigation": {
+      "label": "Workspace navigation",
+      "home": "Home",
+      "tools": "Tools",
+      "studio": "Studio",
+      "files": "Files",
+      "settings": "Settings",
+      "more": "More"
+    }
+  },
   "metadata": {
     "home": {
-      "title": "PDFCraft - Professional PDF Tools",
+      "title": "90 PDF - Professional PDF Tools",
       "description": "Free, Private & Browser-Based. Merge, edit, and edit PDF files online without uploading to servers."
     },
     "tools": {
@@ -35,7 +87,7 @@
     }
   },
   "common": {
-    "brand": "PDFCraft",
+    "brand": "90 PDF",
     "tagline": "Professional PDF Tools - Free & Private",
     "navigation": {
       "home": "Home",
@@ -606,8 +658,8 @@
       "clearXmpDesc": "Title, Author, Producer, and historical edit summary metadata",
       "clearPieceInfo": "Clean PieceInfo private editor properties",
       "clearPieceInfoDesc": "Residual markup and edit records left by Adobe Acrobat/InDesign",
-      "clearOcProperties": "Strip OCProperties optional visible layers",
-      "clearOcPropertiesDesc": "Often holds invisible dynamic watermarks used for leak tracking",
+      "clearOcProperties": "Require a PDF without optional layers",
+      "clearOcPropertiesDesc": "Stops if layers are detected. Use Flatten Visible Layers explicitly to avoid exposing hidden content.",
       "clearAnnotations": "Wipe all interactive markups and links (Caution)",
       "clearAnnotationsDesc": "Permanently deletes hyperlinks, comment boxes, and stroke annotations",
       "processButton": "Execute Deep Sanitization",
@@ -940,11 +992,16 @@
       "errorTitle": "Unable to check for updates",
       "retry": "Retry",
       "latest": "You are up to date!",
-      "latestDesc": "PDFCraft is currently at the latest version ({version}).",
+      "latestDesc": "90 PDF is currently at the latest version ({version}).",
       "available": "New Version Available",
       "currentVersion": "Current Version",
       "released": "Released",
       "releaseNotes": "Release Notes",
+      "noCompatibleRelease": "No download for this device",
+      "noCompatibleReleaseDesc": "The current official release does not provide an installer for this platform.",
+      "downloadAndroid": "Download Android APK",
+      "androidSigningNotice": "If Android reports a signing mismatch, back up your data before removing any installed version.",
+      "connectionError": "Could not verify an official 90 PDF release. Check your connection and try again.",
       "downloadPortable": "Download Windows Portable (ZIP)",
       "downloadInstaller": "Download Windows Installer (.exe / .msi)",
       "downloadMac": "Download macOS (.dmg)",
@@ -2434,7 +2491,13 @@
       "flattenForms": "Flatten Form Fields",
       "flattenAnnotations": "Flatten Annotations",
       "flattenButton": "Flatten PDF",
-      "successMessage": "PDF flattened successfully!"
+      "successMessage": "PDF flattened successfully!",
+      "flattenFormsDesc": "Make form fields read-only while keeping their saved appearance.",
+      "flattenAnnotationsDesc": "Bake visible highlights, notes and stamps into the pages.",
+      "flattenedItems": "Flattened items:",
+      "noChanges": "No matching forms, annotations or layers were found.",
+      "flattenLayers": "Flatten visible layers into images",
+      "flattenLayersDesc": "Only for PDFs with optional layers. Keeps visible layers only; pages become images and lose selectable text."
     },
     "removeMetadata": {
       "uploadLabel": "Upload PDF File",
@@ -3186,13 +3249,13 @@
       "dilationAmount": "Character Bolding (Dilation) Radius"
     },
     "certCryptor": {
-      "uploadLabel": "Upload PDF to Secure",
-      "uploadDescription": "Drag and drop your PDF here to apply a 3D wax seal and certificate lock.",
-      "optionsTitle": "Wax Seal & Certificate Security",
-      "processButton": "Execute Wax Seal Signature",
-      "successMessage": "3D wax-seal imprint and certificate-based encryption applied successfully!",
-      "waxColor": "Wax Seal Style",
-      "signCoordinates": "Signature Placement"
+      "uploadLabel": "Choose a PDF",
+      "uploadDescription": "Add a decorative seal, and optionally sign with your certificate. A seal alone does not sign or encrypt a PDF.",
+      "optionsTitle": "Wax seal and digital signing",
+      "processButton": "Save a sealed copy",
+      "successMessage": "The visual seal has been added.",
+      "waxColor": "Seal colour",
+      "signCoordinates": "Seal position"
     },
     "passportIdComposer": {
       "uploadLabel": "Upload ID Images",

@@ -21,14 +21,14 @@ import ReactFlow, {
 } from 'reactflow';
 import 'reactflow/dist/style.css';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { logger } from '@/lib/utils/logger';
 import { WorkflowNode, WorkflowEdge, ToolNodeData, WorkflowExecutionState, SavedWorkflow, WorkflowTemplate, WorkflowOutputFile } from '@/types/workflow';
 import { validateWorkflow, validateConnection, topologicalSort, findInputNodes, distributeFilesToInputNodes, getExecutionStages, getDownstreamNodeIds } from '@/lib/workflow/engine';
 import { executeNode, collectInputFiles } from '@/lib/workflow/executor';
 import { LIBREOFFICE_TOOL_IDS, preloadLibreOfficeConverter } from '@/lib/libreoffice/shared-converter';
 import { isCrossOriginIsolated } from '@/lib/utils/cross-origin-isolated';
-import { buildNodeOutputsFromResult, deriveWorkflowFailureContext } from '@/lib/workflow/execution-utils';
+import { buildNodeOutputsFromResult, deriveWorkflowFailureContext, hasUsableWorkflowOutput } from '@/lib/workflow/execution-utils';
 import { saveWorkflow, getSavedWorkflows, deleteWorkflow, duplicateWorkflow, exportWorkflow, importWorkflow } from '@/lib/workflow/storage';
 import { createExecutionRecord, addExecutionRecord, completeExecutionRecord } from '@/lib/workflow/history';
 import type { WorkflowExecutionRecord } from '@/types/workflow-history';
@@ -87,6 +87,7 @@ const getNodeId = (): string => {
  */
 function WorkflowEditorContent() {
     const tWorkflow = useTranslations('workflow');
+    const locale = useLocale();
 
     const reactFlowWrapper = useRef<HTMLDivElement>(null);
     const [reactFlowInstance, setReactFlowInstance] = useState<ReactFlowInstance | null>(null);
@@ -784,8 +785,10 @@ function WorkflowEditorContent() {
                             throw new Error('Execution cancelled by user');
                         }
 
-                        if (!result.success) {
-                            const errorMessage = result.error?.message || 'Processing failed';
+                        const emptyBranch = currentNode.data.toolId === 'condition-gateway' &&
+                            result.success && Array.isArray(result.result) && result.result.length === 0;
+                        if (!emptyBranch && !hasUsableWorkflowOutput(result)) {
+                            const errorMessage = result.error?.message || (locale === 'ar' ? 'لم تنتج العملية ملفًا صالحًا.' : 'The operation did not produce a usable file.');
                             const errorDetails = result.error?.details;
                             const errorCode = result.error?.code;
                             const suggestedAction = result.error?.suggestedAction;
@@ -822,11 +825,7 @@ function WorkflowEditorContent() {
                             throw error;
                         }
 
-                        if (!result.result) {
-                            logger.warn(`[Workflow] Node "${currentNode.data.label}" produced no output blob, passing through input files`);
-                        }
-
-                        const outputs = buildNodeOutputsFromResult(result, currentNode.data.label, filesToProcess);
+                        const outputs = buildNodeOutputsFromResult(result, currentNode.data.label);
                         nodeOutputs.set(nodeId, outputs);
                         completedNodeOutputsRef.current.set(nodeId, outputs);
                         localExecutedNodes.push(nodeId);

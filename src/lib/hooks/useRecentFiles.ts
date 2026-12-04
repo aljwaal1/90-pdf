@@ -14,6 +14,7 @@ import {
   addRecentFile,
   removeRecentFile,
   clearRecentFiles,
+  RECENT_FILES_EVENT, RECENT_FILES_KEY,
 } from '@/lib/storage/recent-files';
 
 export interface UseRecentFilesReturn {
@@ -30,8 +31,18 @@ export function useRecentFiles(): UseRecentFilesReturn {
 
   // Load recent files on mount
   useEffect(() => {
-    setRecentFiles(getRecentFiles());
+    const refresh = () => setRecentFiles(getRecentFiles());
+    const fromAnotherTab = (event: StorageEvent) => {
+      if (event.key === RECENT_FILES_KEY || event.key === null) refresh();
+    };
+    refresh();
     setIsLoading(false);
+    window.addEventListener(RECENT_FILES_EVENT, refresh);
+    window.addEventListener('storage', fromAnotherTab);
+    return () => {
+      window.removeEventListener(RECENT_FILES_EVENT, refresh);
+      window.removeEventListener('storage', fromAnotherTab);
+    };
   }, []);
 
   const addFile = useCallback(

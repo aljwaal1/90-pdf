@@ -3,6 +3,7 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
 import { tools } from '@/config/tools';
+import { hasWorkflowProcessor } from '@/lib/workflow/supported-tools';
 import { getToolContent } from '@/config/tool-content';
 import { ToolNodeData } from '@/types/workflow';
 import * as LucideIcons from 'lucide-react';
@@ -179,27 +180,10 @@ export function ToolSidebar({
         ];
         categoryMap['output'] = outputTools;
 
-        // Tools that require interactive UI and should be excluded from workflow
-        const interactiveToolsBlacklist = new Set([
-            'pdf-multi-tool',    // Interactive multi-tool
-            'edit-pdf',          // Canvas editor required
-            'sign-pdf',          // Signature drawing required
-            'crop-pdf',          // Visual crop selection required
-            'bookmark',          // Bookmark editing required
-            'add-stamps',        // Position interaction required
-            'form-filler',       // Form field interaction required
-            'form-creator',      // Form design required
-            'rotate-custom',     // Per-page rotation settings required
-            'view-metadata',     // Read-only viewer tool
-            'compare-pdfs',      // Visual comparison interface required
-            'add-attachments',   // File selection for attachments required
-            'edit-attachments',  // Attachment management interaction required
-            'page-dimensions',   // Analysis only, no PDF output
-            'validate-signature', // Read-only signature verification, no PDF output
-        ]);
-
+        // A dedicated UI does not imply a batch processor. List only the
+        // exact intersection of enabled tools and real workflow dispatch.
         tools
-            .filter(tool => !interactiveToolsBlacklist.has(tool.id))
+            .filter(tool => !tool.disabled && hasWorkflowProcessor(tool.id) && tool.id !== 'add-stamps')
             .forEach(tool => {
                 if (!categoryMap[tool.category]) {
                     categoryMap[tool.category] = [];

@@ -34,6 +34,57 @@ const DEFAULT_OPTIONS: BatchBarcodeOptions = {
   pages: 'all',
 };
 
+/**
+ * Export the module geometry, not an image canvas. QR quiet zones and Code
+ * 128 checksum/stop modules come from the standard encoder; the PDF
+ * retains crisp modules at any zoom and can be generated without a DOM.
+ */
+export async function encodeBarcode(type: BatchBarcodeOptions['barcodeType'], value: string) {
+  if (typeof value !== 'string' || value.trim().length === 0 || value.length > 1800) {
+    throw new Error('Empty or oversized barcode value.');
+  }
+  if (type !== 'qr' && type !== 'code128') throw new Error('Unsupported barcode type.');
+  if (type === 'code128' && !/^[\x20-\x7e]{1,120}$/.test(value)) {
+    throw new Error('Code 128 requires 1–120 printable ASCII characters.');
+  }
+  const { default: bwip } = await import('bwip-js/browser');
+  // The default object's raw() returns module data. The similarly named
+  // ESM named export "raw" is a different barcode symbology.
+  const [symbol] = bwip.raw({ bcid: type === 'qr' ? 'qrcode' : 'code128', text: value });
+  const rectangles: Array<{ x: number; y: number; w: number; h: number }> = [];
+  if (type === 'qr' && 'pixs' in symbol) {
+    const quiet = 4;
+    for (let row = 0; row < symbol.pixy; row++) {
+      let col = 0;
+      while (col < symbol.pixx) {
+        if (!symbol.pixs[row * symbol.pixx + col]) {
+          col++;
+          continue;
+        }
+        const start = col++;
+        while (col < symbol.pixx && symbol.pixs[row * symbol.pixx + col]) col++;
+        rectangles.push({
+          x: quiet + start,
+          y: quiet + symbol.pixy - row - 1,
+          w: col - start,
+          h: 1,
+        });
+      }
+    }
+    return { type, rectangles, width: symbol.pixx + 2 * quiet, height: symbol.pixy + 2 * quiet };
+  }
+  if (type === 'code128' && 'sbs' in symbol) {
+    const quiet = 10;
+    let x = quiet;
+    symbol.sbs.forEach((width, index) => {
+      if (index % 2 === 0) rectangles.push({ x, y: 1, w: width, h: 18 });
+      x += width;
+    });
+    return { type, rectangles, width: x + quiet, height: 20 };
+  }
+  throw new Error('Unexpected barcode symbol data.');
+}
+
 export class BatchBarcodeInjectorProcessor extends BasePDFProcessor {
   async process(
     input: ProcessInput,
@@ -66,88 +117,90 @@ export class BatchBarcodeInjectorProcessor extends BasePDFProcessor {
       const pages = pdfDoc.getPages();
       const totalPages = pages.length;
 
-      this.updateProgress(30, 'Generating asset barcodes...');
-      
-      // We embed the barcode. If barcodeImages base64 array is provided, we use it.
-      // Otherwise, we draw a premium fallback QR/Barcode visual placeholder on canvas.
-      let imageBuffer: Uint8Array;
-
-      if (barcodeOptions.barcodeImages && barcodeOptions.barcodeImages.length > 0) {
-        const base64Data = barcodeOptions.barcodeImages[0].split(',').pop() || '';
-        imageBuffer = Uint8Array.from(atob(base64Data), c => c.charCodeAt(0));
-      } else {
-        // Fallback: draw an high quality canvas mockup representation of QR Code
-        const canvas = document.createElement('canvas');
-        canvas.width = 250;
-        canvas.height = 250;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, 250, 250);
-          ctx.fillStyle = '#1e293b';
-          // Outer finder patterns
-          ctx.fillRect(20, 20, 60, 60);
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(30, 30, 40, 40);
-          ctx.fillStyle = '#1e293b';
-          ctx.fillRect(40, 40, 20, 20);
-
-          ctx.fillRect(170, 20, 60, 60);
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(180, 30, 40, 40);
-          ctx.fillStyle = '#1e293b';
-          ctx.fillRect(190, 40, 20, 20);
-
-          ctx.fillRect(20, 170, 60, 60);
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(30, 180, 40, 40);
-          ctx.fillStyle = '#1e293b';
-          ctx.fillRect(40, 190, 20, 20);
-
-          // Random modules
-          for (let r = 8; r < 17; r++) {
-            for (let c = 0; c < 25; c++) {
-              if (Math.random() > 0.4) {
-                ctx.fillRect(20 + c * 8, 20 + r * 8, 8, 8);
-              }
-            }
-          }
-        }
-        
-        const dataUrl = canvas.toDataURL('image/png');
-        const base64 = dataUrl.split(',').pop() || '';
-        imageBuffer = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+      const { x, y, width, height, value, barcodeType, barcodeImages } = barcodeOptions;
+      if (![x, y, width, height].every(Number.isFinite) || x < 0 || y < 0 || width <= 0 || height <= 0) {
+        return this.createErrorOutput(PDFErrorCode.INVALID_OPTIONS, 'Enter a finite position and positive dimensions.');
       }
 
-      this.updateProgress(60, 'Embedding barcodes into pages...');
-      const embeddedBarcode = await pdfDoc.embedPng(imageBuffer);
-
-      // Determine which pages to inject
-      let targetPages: number[] = [];
+      let targetPages: number[];
       if (barcodeOptions.pages === 'all') {
-        targetPages = Array.from({ length: totalPages }, (_, i) => i);
+        targetPages = pdfDoc.getPageIndices();
       } else if (barcodeOptions.pages === 'first') {
         targetPages = [0];
       } else if (barcodeOptions.pages === 'last') {
         targetPages = [totalPages - 1];
       } else if (Array.isArray(barcodeOptions.pages)) {
-        targetPages = barcodeOptions.pages.filter(p => p >= 0 && p < totalPages);
+        targetPages = [...new Set(barcodeOptions.pages)];
+      } else {
+        targetPages = [];
+      }
+      if (!targetPages.length || targetPages.some(page => !Number.isInteger(page) || page < 0 || page >= totalPages)) {
+        return this.createErrorOutput(PDFErrorCode.INVALID_PAGE_RANGE, 'Select one or more existing pages.');
+      }
+      for (const index of targetPages) {
+        const box = pages[index].getCropBox();
+        if (x + width > box.width || y + height > box.height) {
+          return this.createErrorOutput(PDFErrorCode.INVALID_OPTIONS, `Barcode is outside page ${index + 1}.`);
+        }
       }
 
-      const progressInterval = 30 / Math.max(1, targetPages.length);
+      this.updateProgress(25, 'Generating a machine-readable barcode...');
+      const images: import('pdf-lib').PDFImage[] = [];
+      let encoded: Awaited<ReturnType<typeof encodeBarcode>> | undefined;
+      try {
+        if (barcodeImages?.length) {
+          if (barcodeImages.length !== 1 && barcodeImages.length !== targetPages.length) {
+            return this.createErrorOutput(PDFErrorCode.INVALID_OPTIONS, 'Provide one barcode image or an image for every selected page.');
+          }
+          for (const image of barcodeImages) {
+            const base64 = image.replace(/^data:image\/png;base64,/i, '');
+            images.push(await pdfDoc.embedPng(Uint8Array.from(atob(base64), c => c.charCodeAt(0))));
+          }
+        } else {
+          encoded = await encodeBarcode(barcodeType, value);
+        }
+      } catch {
+        return this.createErrorOutput(PDFErrorCode.INVALID_OPTIONS,
+          'The supplied barcode value or PNG could not be encoded. For Code 128 use printable ASCII.');
+      }
+      const { rgb, rectangle, fill, pushGraphicsState, popGraphicsState, setFillingColor } = pdfLib;
+      const white = rgb(1, 1, 1);
+      const black = rgb(0, 0, 0);
 
       for (let idx = 0; idx < targetPages.length; idx++) {
+        if (this.checkCancelled()) {
+          return this.createErrorOutput(PDFErrorCode.PROCESSING_CANCELLED, 'Processing was cancelled.');
+        }
         const pageIdx = targetPages[idx];
-        this.updateProgress(60 + idx * progressInterval, `Injecting into page ${pageIdx + 1}...`);
+        this.updateProgress(40 + idx / targetPages.length * 52, `Adding barcode to page ${pageIdx + 1}...`);
         const page = pages[pageIdx];
-        
-        // Draw the barcode image
-        page.drawImage(embeddedBarcode, {
-          x: barcodeOptions.x,
-          y: barcodeOptions.y,
-          width: barcodeOptions.width,
-          height: barcodeOptions.height,
-        });
+        const crop = page.getCropBox();
+        const originX = crop.x + x;
+        const originY = crop.y + y;
+
+        page.drawRectangle({ x: originX, y: originY, width, height, color: white });
+        if (images.length > 0) {
+          const image = images[images.length === 1 ? 0 : idx];
+          const size = image.scaleToFit(width, height);
+          page.drawImage(image, {
+            x: originX + (width - size.width) / 2,
+            y: originY + (height - size.height) / 2,
+            ...size,
+          });
+        } else if (encoded) {
+          const size = encoded.width / encoded.height;
+          const renderedWidth = encoded.type === 'qr' ? Math.min(width, height * size) : width;
+          const renderedHeight = encoded.type === 'qr' ? renderedWidth / size : height;
+          const left = originX + (width - renderedWidth) / 2;
+          const bottom = originY + (height - renderedHeight) / 2;
+          const sx = renderedWidth / encoded.width;
+          const sy = renderedHeight / encoded.height;
+          page.pushOperators(pushGraphicsState(), setFillingColor(black));
+          for (const r of encoded.rectangles) {
+            page.pushOperators(rectangle(left + r.x * sx, bottom + r.y * sy, r.w * sx, r.h * sy));
+          }
+          page.pushOperators(fill(), popGraphicsState());
+        }
       }
 
       this.updateProgress(95, 'Saving modified PDF document...');

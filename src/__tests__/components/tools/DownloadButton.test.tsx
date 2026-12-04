@@ -5,6 +5,7 @@ import * as tauriBridge from '@/lib/tauri-bridge';
 
 // Mock next-intl
 vi.mock('next-intl', () => ({
+  useLocale: () => 'en',
   useTranslations: () => (key: string) => {
     const translations: Record<string, string> = {
       'buttons.download': 'Download',
@@ -181,7 +182,7 @@ describe('DownloadButton', () => {
   describe('Desktop (Tauri) Environment', () => {
     it('calls saveBlobFile with file and safe filename when running in Tauri', async () => {
       vi.spyOn(tauriBridge, 'isTauri').mockReturnValue(true);
-      const saveBlobSpy = vi.spyOn(tauriBridge, 'saveBlobFile').mockResolvedValue(true);
+      const saveBlobSpy = vi.spyOn(tauriBridge, 'saveBlobFileDetailed').mockResolvedValue({status: 'saved', destination: 'content://documents/export'});
       const mockOnDownloadStart = vi.fn();
       const mockOnDownloadComplete = vi.fn();
 
@@ -207,9 +208,25 @@ describe('DownloadButton', () => {
       });
     });
 
+    it('hands a verified Android result to the native open and share choosers', async () => {
+      vi.spyOn(tauriBridge, 'isTauri').mockReturnValue(true);
+      vi.spyOn(tauriBridge, 'isAndroidTauri').mockReturnValue(true);
+      vi.spyOn(tauriBridge, 'saveBlobFileDetailed')
+        .mockResolvedValue({status: 'saved', destination: 'content://documents/123'});
+      const open = vi.spyOn(tauriBridge, 'openSavedFile').mockResolvedValue();
+      const share = vi.spyOn(tauriBridge, 'shareSavedFiles').mockResolvedValue();
+      render(<DownloadButton file={createMockBlob('abc')} filename="تقرير.pdf" />);
+      expect(screen.queryByRole('button', {name: 'Open file'})).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', {name: /Download/}));
+      fireEvent.click(await screen.findByRole('button', {name: 'Open file'}));
+      await waitFor(() => expect(open).toHaveBeenCalledWith('content://documents/123'));
+      fireEvent.click(screen.getByRole('button', {name: 'Share file'}));
+      await waitFor(() => expect(share).toHaveBeenCalledWith(['content://documents/123']));
+    });
+
     it('handles user cancellation in Tauri save dialog without triggering onDownloadComplete', async () => {
       vi.spyOn(tauriBridge, 'isTauri').mockReturnValue(true);
-      const saveBlobSpy = vi.spyOn(tauriBridge, 'saveBlobFile').mockResolvedValue(false);
+      const saveBlobSpy = vi.spyOn(tauriBridge, 'saveBlobFileDetailed').mockResolvedValue({status: 'cancelled'});
       const mockOnDownloadComplete = vi.fn();
 
       const mockBlob = createMockBlob('test content');

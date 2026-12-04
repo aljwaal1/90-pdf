@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::env;
 use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use tauri_plugin_dialog::DialogExt;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -16,13 +19,58 @@ pub struct FileFilter {
     pub extensions: Vec<String>,
 }
 
+#[derive(Default)]
+struct DocumentGrants {
+    sources: Mutex<BTreeSet<PathBuf>>,
+    destinations: Mutex<BTreeSet<PathBuf>>,
+}
+
+fn normalized_document_path(path: &Path) -> Result<PathBuf, String> {
+    if !path.is_absolute() {
+        return Err("File picker did not select a local document.".to_string());
+    }
+    if let Ok(existing) = path.canonicalize() {
+        return Ok(existing);
+    }
+    let filename = path.file_name().ok_or("Missing destination filename.")?;
+    let parent = path.parent().ok_or("Missing destination folder.")?;
+    let base = parent
+        .canonicalize()
+        .map_err(|_| "Destination folder is unavailable.")?;
+    Ok(base.join(filename))
+}
+
+fn trusted_webview_navigation(url: &tauri::Url) -> bool {
+    let host = url.host_str();
+    (url.scheme() == "tauri" && host == Some("localhost"))
+        || (matches!(url.scheme(), "http" | "https")
+            && host == Some("tauri.localhost")
+            && url.port().is_none())
+        || (cfg!(debug_assertions)
+            && url.scheme() == "http"
+            && host == Some("localhost")
+            && url.port() == Some(3000))
+}
+
 #[tauri::command]
-async fn open_files(app: tauri::AppHandle, filters: Vec<FileFilter>) -> Result<Vec<String>, String> {
+async fn open_files(
+    app: tauri::AppHandle,
+    filters: Vec<FileFilter>,
+    grants: tauri::State<'_, DocumentGrants>,
+) -> Result<Vec<String>, String> {
+    if cfg!(target_os = "android") {
+        return Err("Use the Android document picker.".to_string());
+    }
     let (tx, rx) = std::sync::mpsc::channel();
     let mut builder = app.dialog().file();
 
     for filter in filters {
-        let exts: Vec<&str> = filter.extensions.iter().map(|s| s.as_str()).filter(|s| *s != "*").collect();
+        let exts: Vec<&str> = filter
+            .extensions
+            .iter()
+            .map(|s| s.as_str())
+            .filter(|s| *s != "*")
+            .collect();
         if !exts.is_empty() {
             builder = builder.add_filter(filter.name, &exts);
         }
@@ -32,11 +80,22 @@ async fn open_files(app: tauri::AppHandle, filters: Vec<FileFilter>) -> Result<V
         let _ = tx.send(paths);
     });
 
-    match tauri::async_runtime::spawn_blocking(move || rx.recv()).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())? {
+    match tauri::async_runtime::spawn_blocking(move || rx.recv())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?
+    {
         Some(paths) => {
             let mut result = Vec::new();
             for path in paths {
-                let resolved_path = path.into_path().map_err(|e| e.to_string())?;
+                let resolved_path = normalized_document_path(
+                    &path.into_path().map_err(|_| "Select a local file.")?,
+                )?;
+                grants
+                    .sources
+                    .lock()
+                    .map_err(|_| "File selection is unavailable.")?
+                    .insert(resolved_path.clone());
                 result.push(resolved_path.display().to_string());
             }
             Ok(result)
@@ -46,12 +105,25 @@ async fn open_files(app: tauri::AppHandle, filters: Vec<FileFilter>) -> Result<V
 }
 
 #[tauri::command]
-async fn save_file(app: tauri::AppHandle, suggested_name: String, filters: Vec<FileFilter>) -> Result<String, String> {
+async fn save_file(
+    app: tauri::AppHandle,
+    suggested_name: String,
+    filters: Vec<FileFilter>,
+    grants: tauri::State<'_, DocumentGrants>,
+) -> Result<String, String> {
+    if cfg!(target_os = "android") {
+        return Err("Use the Android save document picker.".to_string());
+    }
     let (tx, rx) = std::sync::mpsc::channel();
     let mut builder = app.dialog().file().set_file_name(suggested_name);
 
     for filter in filters {
-        let exts: Vec<&str> = filter.extensions.iter().map(|s| s.as_str()).filter(|s| *s != "*").collect();
+        let exts: Vec<&str> = filter
+            .extensions
+            .iter()
+            .map(|s| s.as_str())
+            .filter(|s| *s != "*")
+            .collect();
         if !exts.is_empty() {
             builder = builder.add_filter(filter.name, &exts);
         }
@@ -61,9 +133,29 @@ async fn save_file(app: tauri::AppHandle, suggested_name: String, filters: Vec<F
         let _ = tx.send(path);
     });
 
-    match tauri::async_runtime::spawn_blocking(move || rx.recv()).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())? {
+    match tauri::async_runtime::spawn_blocking(move || rx.recv())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?
+    {
         Some(path) => {
-            let resolved_path = path.into_path().map_err(|e| e.to_string())?;
+            let resolved_path =
+                normalized_document_path(&path.into_path().map_err(|_| "Select a local file.")?)?;
+            if grants
+                .sources
+                .lock()
+                .map_err(|_| "File selection is unavailable.")?
+                .contains(&resolved_path)
+            {
+                return Err(
+                    "Choose a new file to keep the original document unchanged.".to_string()
+                );
+            }
+            grants
+                .destinations
+                .lock()
+                .map_err(|_| "File selection is unavailable.")?
+                .insert(resolved_path.clone());
             Ok(resolved_path.display().to_string())
         }
         None => Err("No file selected".to_string()),
@@ -71,13 +163,68 @@ async fn save_file(app: tauri::AppHandle, suggested_name: String, filters: Vec<F
 }
 
 #[tauri::command]
-fn read_file(path: String) -> Result<Vec<u8>, String> {
-    fs::read(&path).map_err(|e| e.to_string())
+async fn read_file(
+    path: String,
+    grants: tauri::State<'_, DocumentGrants>,
+) -> Result<Vec<u8>, String> {
+    if cfg!(target_os = "android") {
+        return Err("Use the Android document picker.".to_string());
+    }
+    let path = normalized_document_path(Path::new(&path))?;
+    if !grants
+        .sources
+        .lock()
+        .map_err(|_| "File selection is unavailable.")?
+        .contains(&path)
+    {
+        return Err("Open the document with the file picker before reading it.".to_string());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        fs::read(path).map_err(|_| "Could not read the file.".to_string())
+    })
+    .await
+    .map_err(|_| "Could not read the file.".to_string())?
 }
 
 #[tauri::command]
-fn write_file(path: String, data: Vec<u8>) -> Result<(), String> {
-    fs::write(&path, data).map_err(|e| e.to_string())
+async fn write_file(
+    path: String,
+    data: Vec<u8>,
+    grants: tauri::State<'_, DocumentGrants>,
+) -> Result<(), String> {
+    if cfg!(target_os = "android") {
+        return Err("Use the Android save document picker.".to_string());
+    }
+    let path = normalized_document_path(Path::new(&path))?;
+    if !grants
+        .destinations
+        .lock()
+        .map_err(|_| "File selection is unavailable.")?
+        .remove(&path)
+    {
+        return Err("Choose a destination with the save picker before writing.".to_string());
+    }
+    if grants
+        .sources
+        .lock()
+        .map_err(|_| "File selection is unavailable.")?
+        .contains(&path)
+    {
+        return Err("Choose a new file to keep the original document unchanged.".to_string());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let expected = data.len() as u64;
+        fs::write(&path, data).map_err(|_| "Could not save the selected document.".to_string())?;
+        let actual = fs::metadata(path)
+            .map_err(|_| "The saved document size could not be verified.".to_string())?
+            .len();
+        if actual != expected {
+            return Err("The saved document has an unexpected size.".to_string());
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|_| "Could not save the selected document.".to_string())?
 }
 
 #[tauri::command]
@@ -86,17 +233,30 @@ fn get_temp_dir() -> String {
 }
 
 #[tauri::command]
-fn open_url(url: String) -> Result<(), String> {
-    if !url.starts_with("http://") && !url.starts_with("https://") {
-        return Err("Invalid URL scheme".to_string());
+async fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    let parsed = tauri::Url::parse(&url).map_err(|_| "Invalid URL".to_string())?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || url.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err("Invalid external web URL".to_string());
     }
+    let url = parsed.as_str();
+    #[cfg(target_os = "android")]
+    return tauri_plugin_pdf_print::open_web_url(&app, url).await;
+    #[cfg(not(target_os = "android"))]
+    let _ = app;
 
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x08000000;
-        std::process::Command::new("cmd")
-            .args(["/c", "start", "", &url])
+        // Pass a separate process argument; never interpolate untrusted
+        // URL text through the command-shell parser.
+        std::process::Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", url])
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| e.to_string())?;
@@ -105,7 +265,7 @@ fn open_url(url: String) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         std::process::Command::new("open")
-            .arg(&url)
+            .arg(url)
             .spawn()
             .map_err(|e| e.to_string())?;
         Ok(())
@@ -113,12 +273,17 @@ fn open_url(url: String) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
         std::process::Command::new("xdg-open")
-            .arg(&url)
+            .arg(url)
             .spawn()
             .map_err(|e| e.to_string())?;
         Ok(())
     }
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(
+        target_os = "windows",
+        target_os = "macos",
+        target_os = "linux",
+        target_os = "android"
+    )))]
     {
         Err("Unsupported platform for opening URL".to_string())
     }
@@ -243,6 +408,80 @@ fn get_system_printers() -> Result<Vec<SystemPrinter>, String> {
     }
 }
 
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn print_pdf_file(
+    app: tauri::AppHandle,
+    data: Vec<u8>,
+    printer_name: Option<String>,
+) -> Result<(), String> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    use tauri::Manager;
+
+    let _ = printer_name; // Android presents its own printer selection.
+    const MAX_PRINT_BYTES: usize = 32 * 1024 * 1024;
+    if data.len() > MAX_PRINT_BYTES || !data.starts_with(b"%PDF-") {
+        return Err("Print requires a PDF document no larger than 32 MB.".to_string());
+    }
+    static JOB_COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nonce = JOB_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let now = SystemTime::now();
+    let timestamp = now
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let app_cache = app
+        .path()
+        .app_cache_dir()
+        .map_err(|_| "Android print cache is unavailable.".to_string())?;
+    let filename = format!("job-{timestamp}-{nonce}.pdf");
+    let path = app_cache.join("pdf-print").join(&filename);
+    let source = path.clone();
+    tauri::async_runtime::spawn_blocking(move || -> std::io::Result<()> {
+        let directory = app_cache.join("pdf-print");
+        fs::create_dir_all(&directory)?;
+        // Recover internal print scratch files left after system/process death.
+        if let Ok(entries) = fs::read_dir(&directory) {
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                if name.starts_with("job-")
+                    && name.ends_with(".pdf")
+                    && entry
+                        .metadata()
+                        .ok()
+                        .and_then(|m| m.modified().ok())
+                        .and_then(|modified| now.duration_since(modified).ok())
+                        .is_some_and(|age| age > Duration::from_secs(86_400))
+                {
+                    let _ = fs::remove_file(entry.path());
+                }
+            }
+        }
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&source)?;
+        let result = file.write_all(&data).and_then(|_| file.sync_all());
+        if result.is_err() {
+            let _ = fs::remove_file(source);
+        }
+        result
+    })
+    .await
+    .map_err(|_| "Could not prepare PDF for Android printing.".to_string())?
+    .map_err(|_| "Could not prepare PDF for Android printing.".to_string())?;
+
+    let result = tauri_plugin_pdf_print::show_print_dialog(&app, &filename).await;
+    if result.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    result
+}
+
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 fn print_pdf_file(data: Vec<u8>, printer_name: Option<String>) -> Result<(), String> {
     #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
@@ -349,11 +588,20 @@ fn main() {
     }
 
     let builder = tauri::Builder::default()
+        .manage(DocumentGrants::default())
+        .plugin(
+            tauri::plugin::Builder::<_, ()>::new("webview-origin-guard")
+                .on_navigation(|_, url| trusted_webview_navigation(url))
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init());
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(tauri_plugin_android_fs::init());
-    builder.invoke_handler(tauri::generate_handler![
+    let builder = builder
+        .plugin(tauri_plugin_android_fs::init())
+        .plugin(tauri_plugin_pdf_print::init());
+    builder
+        .invoke_handler(tauri::generate_handler![
             open_files,
             save_file,
             read_file,

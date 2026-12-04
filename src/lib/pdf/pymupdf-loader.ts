@@ -1534,6 +1534,43 @@ json.dumps({
           }
         },
 
+        async bakePdfAppearances(
+          file: File,
+          { annotations, forms, layers }: { annotations: boolean; forms: boolean; layers: boolean },
+        ): Promise<Blob> {
+          const uid = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+          const inputPath = `/input_bake_${uid}.pdf`;
+          const outputPath = `/output_bake_${uid}.pdf`;
+          pyodide.FS.writeFile(inputPath, new Uint8Array(await file.arrayBuffer()));
+          try {
+            await pyodide.runPythonAsync(`
+import pymupdf
+
+with pymupdf.open("${inputPath}") as source:
+    if ${layers ? 'True' : 'False'}:
+        # Keep the effective appearance of the current optional-layer config;
+        # copying vector streams could accidentally make hidden OCGs visible.
+        with pymupdf.open() as flattened:
+            for page in source:
+                zoom = min(2, 4096 / max(page.rect.width, page.rect.height))
+                pixmap = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
+                target = flattened.new_page(width=page.rect.width, height=page.rect.height)
+                target.insert_image(target.rect, pixmap=pixmap)
+            flattened.save("${outputPath}", garbage=4, deflate=True)
+    else:
+        source.bake(annots=${annotations ? 'True' : 'False'}, widgets=${forms ? 'True' : 'False'})
+        source.save("${outputPath}", garbage=4, deflate=True)
+`);
+            const result = new Uint8Array(pyodide.FS.readFile(outputPath));
+            if (!result.length) throw new Error('Empty flattened PDF');
+            return new Blob([result], { type: 'application/pdf' });
+          } finally {
+            for (const path of [inputPath, outputPath]) {
+              try { pyodide.FS.unlink(path); } catch { /* Was not created. */ }
+            }
+          }
+        },
+
         async splitPdf(file: File, ranges: { start: number; end: number }[]): Promise<Blob[]> {
           const arrayBuffer = await file.arrayBuffer();
           const pdfData = new Uint8Array(arrayBuffer);

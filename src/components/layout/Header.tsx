@@ -2,16 +2,16 @@
 
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { Search, Menu, X, Command, Github } from 'lucide-react';
+import { Search, Menu, X, Github } from 'lucide-react';
 import { type Locale } from '@/lib/i18n/config';
 import { Button } from '@/components/ui/Button';
-import { RecentFilesDropdown } from '@/components/common/RecentFilesDropdown';
 import { searchTools, SearchResult } from '@/lib/utils/search';
 import { getToolContent } from '@/config/tool-content';
 import { getAllTools } from '@/config/tools';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
+import { LanguageSelector } from './LanguageSelector';
 import { UpdateCheckButton } from '@/components/common/UpdateCheckButton';
 
 export interface HeaderProps {
@@ -22,6 +22,8 @@ export interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({ locale, showSearch = true }) => {
   const t = useTranslations('common');
   const router = useRouter();
+  const pathname = (usePathname() ?? '').replace(/\/+$/, '');
+  const workspace = useTranslations('workspace');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
@@ -130,6 +132,11 @@ export const Header: React.FC<HeaderProps> = ({ locale, showSearch = true }) => 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+        if (!showSearch) {
+          const homeSearch = document.getElementById('workspace-search');
+          if (homeSearch) { e.preventDefault(); homeSearch.focus(); }
+          return;
+        }
         e.preventDefault();
         setIsSearchOpen(true);
         setTimeout(() => searchInputRef.current?.focus(), 100);
@@ -137,7 +144,7 @@ export const Header: React.FC<HeaderProps> = ({ locale, showSearch = true }) => 
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [showSearch]);
 
   const handleMobileMenuToggle = useCallback(() => {
     setIsMobileMenuOpen((prev) => !prev);
@@ -157,32 +164,43 @@ export const Header: React.FC<HeaderProps> = ({ locale, showSearch = true }) => 
   };
 
   const navItems = [
-    { href: `/${locale}`, label: t('navigation.home') },
-    { href: `/${locale}/studio`, label: 'Studio' },
-    { href: `/${locale}/tools`, label: t('navigation.tools') },
-    { href: `/${locale}/workflow`, label: t('navigation.workflow') || 'Workflow' },
-    { href: `/${locale}/about`, label: t('navigation.about') },
-    { href: `/${locale}/faq`, label: t('navigation.faq') },
+    { href: `/${locale}`, label: workspace('navigation.home') },
+    { href: `/${locale}/tools`, label: workspace('navigation.tools') },
+    { href: `/${locale}/studio`, label: workspace('navigation.studio') },
+    { href: `/${locale}/files`, label: workspace('navigation.files') },
+    { href: `/${locale}/settings`, label: workspace('navigation.settings') },
   ];
+  const menuItems = [...navItems, ...(['workflow', 'about', 'faq', 'privacy', 'contact'] as const).map(page => ({
+    href: `/${locale}/${page}`, label: t(`navigation.${page}`),
+  }))];
+  const current = (href: string) => pathname === href || (href !== `/${locale}` && pathname.startsWith(`${href}/`));
+  useEffect(() => {
+    if (!isMobileMenuOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsMobileMenuOpen(false);
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [isMobileMenuOpen]);
 
   return (
     <header
-      className={`fixed top-0 z-50 w-full transition-all duration-300 ${scrolled
+      className={`fixed inset-x-0 top-0 z-50 w-full pt-[var(--app-safe-top)] transition-colors duration-150 ${scrolled
         ? 'bg-[hsl(var(--color-background))]/80 backdrop-blur-md border-b border-[hsl(var(--color-border))/0.5] shadow-sm'
-        : 'bg-transparent border-transparent'
+        : 'bg-[hsl(var(--color-background))] border-b border-[hsl(var(--color-border))]'
         }`}
       role="banner"
     >
       <div className="container mx-auto px-4">
         <div className="flex h-16 sm:h-20 items-center justify-between">
           {/* Logo and Brand */}
-          <div className="flex flex-1 items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <Link
               href={`/${locale}`}
-              className="group flex items-center gap-2.5 text-xl font-bold text-[hsl(var(--color-foreground))] hover:opacity-90 transition-opacity"
+              className="group flex min-w-0 items-center gap-2 text-xl font-bold text-[hsl(var(--color-foreground))] hover:opacity-90 transition-opacity"
               aria-label={`${t('brand')} - ${t('navigation.home')}`}
             >
-              <div className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[hsl(var(--color-primary))] to-[hsl(var(--color-accent))] shadow-lg shadow-primary/25 transition-transform group-hover:scale-105">
+              <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[hsl(var(--color-primary))] to-[hsl(var(--color-accent))] shadow-lg shadow-primary/25 transition-transform group-hover:scale-105">
                 <svg
                   className="h-5 w-5 text-white"
                   viewBox="0 0 24 24"
@@ -207,26 +225,22 @@ export const Header: React.FC<HeaderProps> = ({ locale, showSearch = true }) => 
             className={`hidden md:flex items-center gap-1 rounded-full border border-[hsl(var(--color-border))/0.4] bg-[hsl(var(--color-background))/0.5] p-1.5 backdrop-blur-sm shadow-sm transition-all duration-300 ${isSearchOpen ? 'opacity-0 translate-y-[-10px] pointer-events-none' : 'opacity-100 translate-y-0'
               }`}
             role="navigation"
-            aria-label="Main navigation"
+            aria-label={workspace('navigation.label')}
           >
             {navItems.map((item) => {
-              const isStudio = item.href.endsWith('/studio');
+              const isActive = current(item.href);
               return (
                 <Link
                   key={item.href}
                   href={item.href}
+                  aria-current={isActive ? 'page' : undefined}
                   className={`px-4 py-1.5 text-sm font-medium rounded-full transition-all inline-flex items-center gap-1.5 ${
-                    isStudio
+                    isActive
                       ? 'text-[hsl(var(--color-primary))] hover:bg-[hsl(var(--color-primary)/0.1)]'
                       : 'text-[hsl(var(--color-muted-foreground))] hover:text-[hsl(var(--color-foreground))] hover:bg-[hsl(var(--color-muted))/0.5]'
                   }`}
                 >
                   <span>{item.label}</span>
-                  {isStudio && (
-                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[hsl(var(--color-primary))] text-white leading-none">
-                      NEW
-                    </span>
-                  )}
                 </Link>
               );
             })}
@@ -238,9 +252,9 @@ export const Header: React.FC<HeaderProps> = ({ locale, showSearch = true }) => 
             {showSearch && (
               <div className="relative" ref={searchContainerRef}>
                 {isSearchOpen ? (
-                  <div className="fixed md:absolute left-4 right-4 md:left-auto md:right-0 top-[calc(var(--app-safe-top,0px)+12px)] md:top-1/2 md:-translate-y-1/2 z-50 md:origin-right animate-in fade-in slide-in-from-right-4 duration-200">
+                  <div className="fixed md:absolute left-4 right-4 md:start-auto md:end-0 top-[calc(var(--app-safe-top,0px)+12px)] md:top-1/2 md:-translate-y-1/2 z-50 md:origin-right animate-in fade-in slide-in-from-right-4 duration-200">
                     <div className="relative w-full md:w-96">
-                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[hsl(var(--color-muted-foreground))]" />
+                      <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[hsl(var(--color-muted-foreground))]" />
                       <input
                         ref={searchInputRef}
                         type="search"
@@ -249,15 +263,15 @@ export const Header: React.FC<HeaderProps> = ({ locale, showSearch = true }) => 
                         onKeyDown={handleKeyDown}
                         placeholder={t('search.placeholder') || 'Search tools...'}
                         className="w-full pl-10 pr-10 py-2.5 text-sm rounded-xl border border-[hsl(var(--color-border))] bg-[hsl(var(--color-background))] shadow-lg focus:outline-none focus:ring-2 focus:ring-[hsl(var(--color-primary))]"
-                        aria-label="Search tools"
+                        aria-label={workspace('searchLabel')}
                         autoComplete="off"
                       />
                       <Button
                         variant="ghost"
                         size="sm"
                         onClick={handleSearchToggle}
-                        aria-label="Close search"
-                        className="absolute right-1 top-1/2 -translate-y-1/2 h-8 w-8 p-0 hover:bg-transparent"
+                        aria-label={workspace('closeSearch')}
+                        className="absolute end-1 top-1/2 -translate-y-1/2 h-8 w-8 p-0 hover:bg-transparent"
                       >
                         <X className="h-4 w-4 text-[hsl(var(--color-muted-foreground))]" aria-hidden="true" />
                       </Button>
@@ -277,7 +291,7 @@ export const Header: React.FC<HeaderProps> = ({ locale, showSearch = true }) => 
                                     onClick={() => navigateToTool(result.tool.slug)}
                                     onMouseEnter={() => setSelectedIndex(index)}
                                     className={`
-                                      w-full px-4 py-2.5 text-left flex items-center gap-3 transition-colors
+                                      w-full px-4 py-2.5 text-start flex items-center gap-3 transition-colors
                                       ${index === selectedIndex
                                         ? 'bg-[hsl(var(--color-primary))/0.1] text-[hsl(var(--color-primary))]'
                                         : 'hover:bg-[hsl(var(--color-muted))] text-[hsl(var(--color-foreground))]'
@@ -288,10 +302,10 @@ export const Header: React.FC<HeaderProps> = ({ locale, showSearch = true }) => 
                                   >
                                     <span className="text-xl filter grayscale group-hover:grayscale-0">{getToolIcon(result.tool.category)}</span>
                                     <div className="flex-1 min-w-0">
-                                      <div className="font-semibold text-sm truncate">
+                                      <div className="font-semibold text-sm truncate" dir="auto">
                                         {toolName}
                                       </div>
-                                      <div className="text-xs text-[hsl(var(--color-muted-foreground))] truncate">
+                                      <div className="text-xs text-[hsl(var(--color-muted-foreground))] truncate" dir="auto">
                                         {toolDescription}
                                       </div>
                                     </div>
@@ -309,7 +323,7 @@ export const Header: React.FC<HeaderProps> = ({ locale, showSearch = true }) => 
                     variant="ghost"
                     size="sm"
                     onClick={handleSearchToggle}
-                    aria-label="Open search"
+                    aria-label={workspace('openSearch')}
                     className="relative text-[hsl(var(--color-muted-foreground))] hover:text-[hsl(var(--color-foreground))]"
                   >
                     <Search className="h-5 w-5" aria-hidden="true" />
@@ -319,44 +333,23 @@ export const Header: React.FC<HeaderProps> = ({ locale, showSearch = true }) => 
               </div>
             )}
 
-            {/* Recent Files Dropdown */}
-            <RecentFilesDropdown
-              locale={locale}
-              translations={{
-                title: t('recentFiles.title') || 'Recent Files',
-                empty: t('recentFiles.empty') || 'No recent files',
-                clearAll: t('recentFiles.clearAll') || 'Clear all',
-                processedWith: t('recentFiles.processedWith') || 'Processed with',
-              }}
-            />
-
-            {/* Update Check Button */}
-            <UpdateCheckButton />
-
-            {/* GitHub Repository Link */}
-            <a
-              href="https://github.com/PDFCraftTool/pdfcraft"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hidden sm:flex items-center justify-center h-9 w-9 rounded-lg text-[hsl(var(--color-muted-foreground))] hover:text-[hsl(var(--color-foreground))] hover:bg-[hsl(var(--color-muted))/0.5] transition-all"
-              aria-label="GitHub Repository"
-            >
-              <Github className="h-5 w-5" aria-hidden="true" />
-            </a>
-
-            {/* Theme Toggle */}
-            <ThemeToggle />
-
-            {/* Language Selector placeholder */}
-            <div id="language-selector-slot" />
+            <div className="hidden xl:flex items-center gap-1">
+              <UpdateCheckButton />
+              <a href="https://github.com/aljwaal1/90-pdf" target="_blank" rel="noopener noreferrer"
+                className="grid size-11 place-items-center rounded-lg hover:bg-[hsl(var(--color-muted))]" aria-label="GitHub">
+                <Github size={20} aria-hidden="true" />
+              </a>
+              <ThemeToggle />
+              <LanguageSelector currentLocale={locale} />
+            </div>
 
             {/* Mobile Menu Toggle */}
             <Button
               variant="ghost"
               size="sm"
-              className="md:hidden"
+              className="min-h-11 min-w-11 md:hidden"
               onClick={handleMobileMenuToggle}
-              aria-label={isMobileMenuOpen ? 'Close menu' : 'Open menu'}
+              aria-label={isMobileMenuOpen ? workspace('menuClose') : workspace('menuOpen')}
               aria-expanded={isMobileMenuOpen}
               aria-controls="mobile-menu"
             >
@@ -373,30 +366,26 @@ export const Header: React.FC<HeaderProps> = ({ locale, showSearch = true }) => 
         {isMobileMenuOpen && (
           <nav
             id="mobile-menu"
-            className="md:hidden py-4 border-t border-[hsl(var(--color-border))] bg-[hsl(var(--color-background))] backdrop-blur-xl shadow-lg"
+            className="md:hidden max-h-[calc(100dvh-var(--app-safe-top)-5rem-var(--app-safe-bottom))] overflow-y-auto overscroll-contain py-2 border-t border-[hsl(var(--color-border))] bg-[hsl(var(--color-background))] backdrop-blur-xl shadow-lg"
             role="navigation"
-            aria-label="Mobile navigation"
+            aria-label={workspace('navigation.more')}
           >
-            <ul className="flex flex-col gap-2 p-2">
-              {navItems.map((item) => {
-                const isStudio = item.href.endsWith('/studio');
+            <ul className="grid gap-1 p-2">
+              {menuItems.map((item) => {
+                const isActive = current(item.href);
                 return (
                   <li key={item.href}>
                     <Link
                       href={item.href}
+                      aria-current={isActive ? 'page' : undefined}
                       className={`flex items-center justify-between px-4 py-3 text-base font-medium rounded-lg transition-colors ${
-                        isStudio
+                        isActive
                           ? 'text-[hsl(var(--color-primary))] bg-[hsl(var(--color-primary)/0.06)] hover:bg-[hsl(var(--color-primary)/0.12)]'
                           : 'text-[hsl(var(--color-foreground))] hover:bg-[hsl(var(--color-muted))]'
                       }`}
                       onClick={() => setIsMobileMenuOpen(false)}
                     >
                       <span>{item.label}</span>
-                      {isStudio && (
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[hsl(var(--color-primary))] text-white">
-                          NEW
-                        </span>
-                      )}
                     </Link>
                   </li>
                 );
@@ -404,7 +393,7 @@ export const Header: React.FC<HeaderProps> = ({ locale, showSearch = true }) => 
               {/* GitHub Link in Mobile Menu */}
               <li>
                 <a
-                  href="https://github.com/PDFCraftTool/pdfcraft"
+                  href="https://github.com/aljwaal1/90-pdf"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center gap-3 px-4 py-3 text-base font-medium text-[hsl(var(--color-foreground))] hover:bg-[hsl(var(--color-muted))] rounded-lg transition-colors"

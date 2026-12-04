@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { FileUploader } from '@/components/tools/FileUploader';
 import { PDFDocument } from 'pdf-lib';
 import { decryptPDF } from '@/lib/pdf/processors/decrypt';
+import * as bridge from '@/lib/tauri-bridge';
 
 vi.mock('pdf-lib', () => ({
   PDFDocument: {
@@ -17,6 +18,7 @@ vi.mock('@/lib/pdf/processors/decrypt', () => ({
 
 // Mock next-intl
 vi.mock('next-intl', () => ({
+  useLocale: () => 'en',
   useTranslations: () => (key: string, params?: Record<string, unknown>) => {
     const translations: Record<string, string> = {
       'buttons.upload': 'Upload Files',
@@ -349,7 +351,7 @@ describe('FileUploader', () => {
       
       await waitFor(() => {
         expect(mockOnError).toHaveBeenCalled();
-        expect(mockOnFilesSelected).toHaveBeenCalledWith([mockFiles[0], mockFiles[1]]);
+        expect(mockOnFilesSelected).not.toHaveBeenCalled();
       });
     });
 
@@ -461,8 +463,28 @@ describe('FileUploader', () => {
     });
   });
 
-  describe('Encryption and Silent Unlocking', () => {
-    it('silently unlocks PDFs that only have owner restrictions (e.g. bank statements)', async () => {
+  it('uses native SAF on Android without re-opening the browser chooser after cancellation', async () => {
+    const android = vi.spyOn(bridge, 'isAndroidTauri').mockReturnValue(true);
+    const picker = vi.spyOn(bridge, 'pickAndroidFiles').mockResolvedValue([]);
+    const inputClick = vi.spyOn(HTMLInputElement.prototype, 'click');
+    try {
+      render(<FileUploader onFilesSelected={mockOnFilesSelected} />);
+      fireEvent.click(screen.getByRole('button', {name: /upload/i}));
+      await waitFor(() => expect(picker).toHaveBeenCalledWith(
+        expect.objectContaining({multiple:false, accept:['application/pdf']})
+      ));
+      await waitFor(() => expect(screen.getByRole('button', {name: /upload/i})).toHaveAttribute('aria-busy','false'));
+      expect(mockOnFilesSelected).not.toHaveBeenCalled();
+      expect(inputClick).not.toHaveBeenCalled();
+    } finally {
+      android.mockRestore();
+      picker.mockRestore();
+      inputClick.mockRestore();
+    }
+  });
+
+  describe('Protected files', () => {
+    it('requires an explicit action before attempting an empty password', async () => {
       vi.mocked(PDFDocument.load).mockRejectedValue(
         new Error('Input document to load is encrypted. You must provide a password to decrypt it.')
       );
@@ -486,20 +508,20 @@ describe('FileUploader', () => {
       });
       fireEvent.change(fileInput);
 
-      await waitFor(() => {
-        expect(mockOnFilesSelected).toHaveBeenCalled();
-      });
-
-      expect(PDFDocument.load).toHaveBeenCalled();
-      expect(decryptPDF).toHaveBeenCalled();
+      await waitFor(() => expect(screen.getByLabelText('Password')).toBeInTheDocument());
+      expect(decryptPDF).not.toHaveBeenCalled();
+      expect(mockOnFilesSelected).not.toHaveBeenCalled();
+      fireEvent.submit(screen.getByLabelText('Password').closest('form')!);
+      await waitFor(() => expect(mockOnFilesSelected).toHaveBeenCalled());
+      expect(decryptPDF).toHaveBeenCalledWith(bankStatement, { password: '' });
 
       const calledFiles = mockOnFilesSelected.mock.calls[0][0];
       expect(calledFiles).toHaveLength(1);
-      expect(calledFiles[0].name).toBe('bank_statement.pdf');
+      expect(calledFiles[0].name).toBe('bank_statement_unlocked.pdf');
       expect(screen.queryByText(/This Document is Encrypted/i)).not.toBeInTheDocument();
     });
 
-    it('prompts password modal when silent unlock fails (true user password protected)', async () => {
+    it('does not emit the original when a protected PDF needs a password', async () => {
       vi.mocked(PDFDocument.load).mockRejectedValue(
         new Error('Input document to load is encrypted. You must provide a password to decrypt it.')
       );

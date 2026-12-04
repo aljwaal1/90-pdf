@@ -7,7 +7,7 @@ import { ProcessingProgress, ProcessingStatus } from '../ProcessingProgress';
 import { DownloadButton } from '../DownloadButton';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { removeAnnotations } from '@/lib/pdf/processors/remove-annotations';
+import { createRemoveAnnotationsProcessor } from '@/lib/pdf/processors/remove-annotations';
 import type { ProcessOutput } from '@/types/pdf';
 
 export interface RemoveAnnotationsToolProps { className?: string; }
@@ -21,18 +21,34 @@ export function RemoveAnnotationsTool({ className = '' }: RemoveAnnotationsToolP
   const [result, setResult] = useState<Blob | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [removeAll, setRemoveAll] = useState(true);
-  const cancelledRef = useRef(false);
+  const [selectedTypes, setSelectedTypes] = useState({
+    removeComments: true, removeHighlights: false, removeLinks: false,
+  });
+  const active = useRef<ReturnType<typeof createRemoveAnnotationsProcessor> | null>(null);
+  const canProcess = removeAll || Object.values(selectedTypes).some(Boolean);
 
   const handleProcess = useCallback(async () => {
-    if (!file) return;
-    cancelledRef.current = false;
+    if (!file || active.current || !canProcess) return;
+    const processor = createRemoveAnnotationsProcessor();
+    active.current = processor;
     setStatus('processing'); setProgress(0); setError(null); setResult(null);
     try {
-      const output: ProcessOutput = await removeAnnotations(file, { removeAll, pages: 'all' }, (prog) => { if (!cancelledRef.current) setProgress(prog); });
+      const output: ProcessOutput = await processor.process({
+        files: [file],
+        options: { removeAll, ...selectedTypes, pages: 'all' },
+      }, (prog) => { if (active.current === processor) setProgress(prog); });
+      if (active.current !== processor) return;
       if (output.success && output.result) { setResult(output.result as Blob); setStatus('complete'); }
       else { setError(output.error?.message || 'Failed.'); setStatus('error'); }
-    } catch (err) { setError(err instanceof Error ? err.message : 'Error'); setStatus('error'); }
-  }, [file, removeAll]);
+    } catch (err) {
+      if (active.current === processor) {
+        setError(err instanceof Error ? err.message : 'Error');
+        setStatus('error');
+      }
+    } finally {
+      if (active.current === processor) active.current = null;
+    }
+  }, [file, removeAll, selectedTypes, canProcess]);
 
   const isProcessing = status === 'processing';
 
@@ -49,11 +65,25 @@ export function RemoveAnnotationsTool({ className = '' }: RemoveAnnotationsToolP
               <input type="checkbox" checked={removeAll} onChange={(e) => setRemoveAll(e.target.checked)} disabled={isProcessing} className="w-4 h-4" />
               <span>{tTools('removeAnnotations.removeAllLabel') || 'Remove all annotations (comments, highlights, links, etc.)'}</span>
             </label>
+            {!removeAll && (
+              <div className="mt-3 space-y-3 ps-5">
+                {(Object.keys(selectedTypes) as Array<keyof typeof selectedTypes>).map(key => (
+                  <label key={key} className="flex items-center gap-2">
+                    <input type="checkbox" checked={selectedTypes[key]} disabled={isProcessing}
+                      onChange={event => {
+                        const checked = event.target.checked;
+                        setSelectedTypes(previous => ({ ...previous, [key]: checked }));
+                      }} className="w-4 h-4" />
+                    <span>{tTools(`removeAnnotations.${key}`)}</span>
+                  </label>
+                ))}
+              </div>
+            )}
           </Card>
         </>
       )}
-      {isProcessing && <ProcessingProgress progress={progress} status={status} onCancel={() => { cancelledRef.current = true; setStatus('idle'); }} showPercentage />}
-      {file && <div className="flex flex-wrap items-center gap-4"><Button variant="primary" size="lg" onClick={handleProcess} disabled={!file || isProcessing} loading={isProcessing}>{isProcessing ? t('status.processing') : tTools('removeAnnotations.processButton') || 'Remove Annotations'}</Button>{result && <DownloadButton file={result} filename={file.name.replace('.pdf', '_no_annotations.pdf')} variant="secondary" size="lg" showFileSize />}</div>}
+      {isProcessing && <ProcessingProgress progress={progress} status={status} onCancel={() => { active.current?.cancel(); active.current = null; setStatus('idle'); }} showPercentage />}
+      {file && <div className="flex flex-wrap items-center gap-4"><Button variant="primary" size="lg" onClick={handleProcess} disabled={!file || isProcessing || !canProcess} loading={isProcessing}>{isProcessing ? t('status.processing') : tTools('removeAnnotations.processButton') || 'Remove Annotations'}</Button>{result && <DownloadButton file={result} filename={file.name.replace('.pdf', '_no_annotations.pdf')} variant="secondary" size="lg" showFileSize />}</div>}
       {status === 'complete' && result && <div className="p-4 rounded bg-green-50 border border-green-200 text-green-700"><p className="text-sm font-medium">{tTools('removeAnnotations.successMessage') || 'Annotations removed successfully!'}</p></div>}
     </div>
   );

@@ -96,7 +96,14 @@ describe('workflow execution utils', () => {
       expect(outputs[0].filename).toBe('My_Node_output.pdf');
     });
 
-    it('passes through input files when result is missing', () => {
+    it('chooses the MIME extension and rejects empty payloads', () => {
+      expect(buildNodeOutputsFromResult({
+        success: true, result: new Blob(['content'], {type: 'text/markdown'}),
+      }, 'Export')[0].filename).toBe('Export_output.md');
+      expect(buildNodeOutputsFromResult({success: true, result: new Blob([])}, 'Export')).toEqual([]);
+    });
+
+    it('never returns original input as a successful output when result is missing', () => {
       const file = new File([new Blob(['input'])], 'source.pdf', { type: 'application/pdf' });
       const outputWithName: WorkflowOutputFile = {
         blob: new Blob(['prev']),
@@ -109,10 +116,7 @@ describe('workflow execution utils', () => {
       };
 
       const outputs = buildNodeOutputsFromResult(result, 'Node', [file, outputWithName, rawBlob]);
-      expect(outputs).toHaveLength(3);
-      expect(outputs[0].filename).toBe('source.pdf');
-      expect(outputs[1].filename).toBe('prev.pdf');
-      expect(outputs[2].filename).toBe('passthrough_3.pdf');
+      expect(outputs).toEqual([]);
     });
   });
 });

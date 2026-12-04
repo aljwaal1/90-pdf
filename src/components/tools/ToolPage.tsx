@@ -61,9 +61,9 @@ export function ToolPage({ tool, content, locale, children, localizedRelatedTool
         <Header locale={locale as Locale} />
 
         <main id="main-content" className="flex-1" tabIndex={-1}>
-          <div className="max-w-7xl mx-auto px-4 pt-24 pb-8">
+          <div className="max-w-6xl mx-auto px-3 pt-[calc(4.5rem+env(safe-area-inset-top))] pb-10 sm:px-6 sm:pt-24">
             {/* Breadcrumb Navigation */}
-            <nav aria-label="Breadcrumb" className="mb-4 flex items-center text-sm text-[hsl(var(--color-muted-foreground))] animate-in fade-in slide-in-from-top-4 duration-500 delay-100">
+            <nav aria-label="Breadcrumb" className="mb-3 flex min-w-0 items-center text-xs sm:text-sm text-[hsl(var(--color-muted-foreground))] animate-in fade-in slide-in-from-top-4 duration-500 delay-100">
               <Link
                 href={`/${locale}`}
                 className="flex items-center hover:text-[hsl(var(--color-primary))] transition-colors"
@@ -71,22 +71,22 @@ export function ToolPage({ tool, content, locale, children, localizedRelatedTool
               >
                 <Home className="w-4 h-4" />
               </Link>
-              <ChevronRight className="w-4 h-4 mx-2 text-[hsl(var(--color-border))]" />
+              <ChevronRight className="w-4 h-4 shrink-0 mx-1 rtl:rotate-180 text-[hsl(var(--color-border))]" />
               <Link
                 href={`/${locale}/tools`}
                 className="hover:text-[hsl(var(--color-primary))] transition-colors"
               >
                 {t('common.navigation.tools')}
               </Link>
-              <ChevronRight className="w-4 h-4 mx-2 text-[hsl(var(--color-border))]" />
+              <ChevronRight className="w-4 h-4 shrink-0 mx-1 rtl:rotate-180 text-[hsl(var(--color-border))]" />
               <Link
                 href={`/${locale}/tools/category/${tool.category}`}
                 className="hover:text-[hsl(var(--color-primary))] transition-colors"
               >
                 {t(`home.categories.${categoryTranslationKeys[tool.category]}`)}
               </Link>
-              <ChevronRight className="w-4 h-4 mx-2 text-[hsl(var(--color-border))]" />
-              <span className="font-medium text-[hsl(var(--color-foreground))] truncate max-w-[200px] sm:max-w-md" aria-current="page">
+              <ChevronRight className="w-4 h-4 shrink-0 mx-1 rtl:rotate-180 text-[hsl(var(--color-border))]" />
+              <span className="font-medium text-[hsl(var(--color-foreground))] truncate min-w-0 sm:max-w-md" aria-current="page">
                 {content.title || toolDisplayName}
               </span>
             </nav>
@@ -96,7 +96,7 @@ export function ToolPage({ tool, content, locale, children, localizedRelatedTool
 
             {/* Tool Interface Area */}
             <section
-              className="mt-6"
+              className="mt-3 sm:mt-6"
               data-testid="tool-page-interface"
               aria-label="Tool interface"
             >
@@ -147,34 +147,34 @@ function ToolHeader({ tool, content }: ToolHeaderProps) {
   const IconComponent = getToolIcon(tool.icon);
 
   return (
-    <header className="text-center" data-testid="tool-page-header" itemScope itemType="https://schema.org/SoftwareApplication">
+    <header className="text-start sm:text-center" data-testid="tool-page-header" itemScope itemType="https://schema.org/SoftwareApplication">
       <meta itemProp="applicationCategory" content="UtilitiesApplication" />
       <meta itemProp="operatingSystem" content="Web Browser" />
       <meta itemProp="offers" itemScope itemType="https://schema.org/Offer" content="" />
       <meta itemProp="price" content="0" />
       <meta itemProp="priceCurrency" content="USD" />
       <div
-        className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-[hsl(var(--color-primary)/0.1)] to-[hsl(var(--color-accent)/0.1)] mb-4 shadow-inner"
+        className="inline-flex items-center justify-center w-10 h-10 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-[hsl(var(--color-primary)/0.1)] to-[hsl(var(--color-accent)/0.1)] mb-4 shadow-inner"
         aria-hidden="true"
       >
-        <IconComponent className="w-8 h-8 text-[hsl(var(--color-primary))]" />
+        <IconComponent className="w-5 h-5 sm:w-8 sm:h-8 text-[hsl(var(--color-primary))]" />
       </div>
       <h1
-        className="text-3xl font-bold text-[hsl(var(--color-foreground))] mb-2"
+        className="text-2xl sm:text-3xl font-bold text-[hsl(var(--color-foreground))] mb-2"
         data-testid="tool-page-title"
         itemProp="name"
       >
         {content.title || toolName}
       </h1>
       <p
-        className="text-lg text-[hsl(var(--color-muted-foreground))] max-w-2xl mx-auto leading-relaxed mb-4"
+        className="text-sm sm:text-lg text-[hsl(var(--color-muted-foreground))] max-w-2xl sm:mx-auto leading-relaxed mb-2"
         data-testid="tool-page-subtitle"
         itemProp="description"
       >
         {content.metaDescription}
       </p>
-      <div className="flex items-center justify-center">
-        <FavoriteButton toolId={tool.id} size="lg" showLabel />
+      <div className="flex items-center sm:justify-center">
+        <FavoriteButton toolId={tool.id} size="sm" showLabel />
       </div>
     </header>
   );

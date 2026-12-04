@@ -9,6 +9,7 @@
  */
 
 import { WorkflowNode, WorkflowEdge, WorkflowOutputFile } from '@/types/workflow';
+import { buildNodeOutputsFromResult, hasUsableWorkflowOutput } from './execution-utils';
 import { fileMatchesAcceptedFormats } from '@/lib/workflow/engine';
 import type { ProcessOutput, ProgressCallback, ProcessInput } from '@/types/pdf';
 import { PDFErrorCode, ErrorCategory } from '@/types/pdf';
@@ -83,6 +84,9 @@ import { PdfToPdfAProcessor } from '@/lib/pdf/processors/pdf-to-pdfa';
 import { PDFToDocxProcessor } from '@/lib/pdf/processors/pdf-to-docx';
 import { PDFToPptxProcessor } from '@/lib/pdf/processors/pdf-to-pptx';
 import { PDFToExcelProcessor } from '@/lib/pdf/processors/pdf-to-excel';
+import { PDFToMarkdownProcessor } from '@/lib/pdf/processors/pdf-to-markdown';
+import { PDFToCBZProcessor } from '@/lib/pdf/processors/pdf-to-cbz';
+import { createPortableConversionProcessor } from '@/lib/pdf/processors/portable-conversion';
 
 /** Default file extension when a workflow blob has no filename metadata */
 const TOOL_DEFAULT_EXTENSION: Record<string, string> = {
@@ -219,6 +223,7 @@ async function executeBatchOrSingle(
     // Multiple files passed to a single-file processor -> Automatic Batch Processing
     const results: Blob[] = [];
     const outputFilenames: string[] = [];
+    const usedNames = new Set<string>();
     const total = files.length;
 
     for (let i = 0; i < total; i++) {
@@ -230,18 +235,19 @@ async function executeBatchOrSingle(
         };
 
         const output = await processor.process(createProcessInput([file], options), singleProgress);
-        if (!output.success || !output.result) {
-            throw new Error(output.error?.message || `Failed to process ${file.name}`);
+        if (!hasUsableWorkflowOutput(output)) {
+            throw new Error(output.error?.message || 'A batch item produced no file.');
         }
 
-        if (Array.isArray(output.result)) {
-            for (let j = 0; j < output.result.length; j++) {
-                results.push(output.result[j]);
-                outputFilenames.push(output.filename || `${file.name.replace(/\.[^.]+$/, '')}_out_${j + 1}.pdf`);
-            }
-        } else {
-            results.push(output.result as Blob);
-            outputFilenames.push(output.filename || file.name);
+        for (const item of buildNodeOutputsFromResult(output, file.name.replace(/\.[^.]+$/, ''))) {
+            results.push(item.blob);
+            let name = item.filename || 'output.bin';
+            const dot = name.lastIndexOf('.');
+            const stem = dot > 0 ? name.slice(0, dot) : name;
+            const ext = dot > 0 ? name.slice(dot) : '';
+            for (let n = 2; usedNames.has(name.toLowerCase()); n++) name = `${stem}_${n}${ext}`;
+            usedNames.add(name.toLowerCase());
+            outputFilenames.push(name);
         }
     }
 
@@ -288,7 +294,7 @@ export async function executeNode(
                     : files;
 
                 if (sourceFiles.length === 0) {
-                    throw new Error(`请先在【${node.data.label || '输入节点'}】中上传或拖入文件`);
+                    throw new Error('Select files in the input node first.');
                 }
 
                 onProgress?.(100);
@@ -334,7 +340,7 @@ export async function executeNode(
 
                 return {
                     success: true,
-                    result: files.length === 1 ? files[0] : (files.length > 1 ? files : undefined),
+                    result: files.length === 1 ? files[0] : files,
                     filename: files.length === 1 ? files[0].name : undefined,
                     metadata: {
                         activeBranch,
@@ -774,38 +780,28 @@ export async function executeNode(
                     }
                 }
 
-                const processor = new PDFToImageProcessor();
-                const options = {
+                return await executeBatchOrSingle(files, () => new PDFToImageProcessor(), {
                     format: format === 'jpg' ? 'jpeg' : format,
                     quality: Number(settings.quality) || 0.92,
                     scale: Number(settings.scale) || 2,
-                    pages: pages.length > 0 ? pages : [],
-                };
-
-                const imageResult = await processor.process(createProcessInput(files, options), onProgress);
-
-                // If multiple images, package them into a ZIP
-                if (imageResult.success && Array.isArray(imageResult.result) && imageResult.result.length > 1) {
-                    const JSZip = (await import('jszip')).default;
-                    const zip = new JSZip();
-                    const baseName = files[0].name.replace(/\.pdf$/i, '');
-                    const ext = format === 'jpg' ? 'jpg' : format;
-
-                    (imageResult.result as Blob[]).forEach((blob, i) => {
-                        zip.file(`${baseName}_page_${i + 1}.${ext}`, blob);
-                    });
-
-                    const zipBlob = await zip.generateAsync({ type: 'blob' });
-                    return {
-                        success: true,
-                        result: zipBlob,
-                        filename: `${baseName}_images.zip`,
-                        metadata: { pageCount: (imageResult.result as Blob[]).length, format },
-                    };
-                }
-
-                return imageResult;
+                    pages,
+                }, onProgress);
             }
+
+            case 'pdf-to-html':
+            case 'pdf-to-txt':
+            case 'pdf-to-csv':
+            case 'html-to-pdf':
+                return await executeBatchOrSingle(files, () => createPortableConversionProcessor(toolId), {}, onProgress);
+
+            case 'pdf-to-markdown':
+                return await executeBatchOrSingle(files, () => new PDFToMarkdownProcessor(), {
+                    pageRange: typeof settings.pageRange === 'string' ? settings.pageRange : undefined,
+                    includePageNumbers: settings.includePageNumbers === true,
+                }, onProgress);
+
+            case 'pdf-to-cbz':
+                return await executeBatchOrSingle(files, () => new PDFToCBZProcessor(), {}, onProgress);
 
             case 'pdf-to-svg': {
                 if (files.length === 0) throw new Error('No input file');
@@ -1036,7 +1032,7 @@ export async function executeNode(
                 if (results.length === 1) {
                     return { success: true, result: results[0], filename: filenames[0] };
                 }
-                return { success: true, result: results, filename: filenames[0] };
+                return { success: true, result: results, metadata: { outputFiles: filenames } };
             }
 
             // ==================== Additional Tools ====================
@@ -1303,7 +1299,7 @@ export async function executeNode(
             }
         }
     } catch (error) {
-        logger.error('[Workflow Executor] Error executing node:', error);
+        logger.error('[Workflow Executor] Failed to execute tool', toolId);
         
         return {
             success: false,
@@ -1311,7 +1307,6 @@ export async function executeNode(
                 code: PDFErrorCode.PROCESSING_FAILED,
                 category: ErrorCategory.PROCESSING_ERROR,
                 message: error instanceof Error ? error.message : 'Unknown error occurred during workflow execution',
-                details: error instanceof Error ? error.stack : undefined,
                 recoverable: true,
                 suggestedAction: 'Check the input files and settings, then try again.',
             },

@@ -33,6 +33,7 @@ function resolveAppVersion() {
 const nextConfig = {
   // Enable static export for deployment flexibility
   output: 'export',
+  experimental: { cpus: 2, webpackMemoryOptimizations: true },
   
   // Support deployment under a subpath (e.g., /pdfcraft/)
   // Use BASE_PATH or NEXT_PUBLIC_BASE_PATH environment variable
@@ -42,6 +43,7 @@ const nextConfig = {
 
   env: {
     NEXT_PUBLIC_APP_VERSION: resolveAppVersion(),
+    NEXT_PUBLIC_BUILD_SHA: process.env.GITHUB_SHA || '',
     NEXT_PUBLIC_BUILD_DATE: new Date().toISOString(),
     NEXT_PUBLIC_DISABLE_UPDATE_CHECK:
       process.env.DISABLE_UPDATE_CHECK || process.env.NEXT_PUBLIC_DISABLE_UPDATE_CHECK || 'false',
@@ -69,22 +71,16 @@ const nextConfig = {
       });
     }
 
-    // Also add module and canvas to alias for some packages that use it
-    config.resolve.alias = {
-      ...config.resolve.alias,
-      'module': false,
-    };
-
-    // Ignore problematic modules that are not needed in browser
-    config.plugins.push(
-      new webpack.IgnorePlugin({
-        resourceRegExp: /^module$/
-      }),
-      new webpack.IgnorePlugin({
-        resourceRegExp: /^canvas$/,
-        contextRegExp: /pdfjs-dist-legacy/
-      })
-    );
+    if (!isServer) {
+      // Preserve Node's builtin module during static rendering.
+      config.resolve.alias = { ...config.resolve.alias, module: false };
+      config.plugins.push(
+        new webpack.IgnorePlugin({ resourceRegExp: /^module$/ }),
+        new webpack.IgnorePlugin({ resourceRegExp: /^canvas$/, contextRegExp: /pdfjs-dist-legacy/ }),
+      );
+    }
+    const parallelism = Number(process.env.NEXT_BUILD_PARALLELISM || 0);
+    if (parallelism > 0) config.parallelism = parallelism;
 
     // Enable WebAssembly
     config.experiments = {

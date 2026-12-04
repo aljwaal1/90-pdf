@@ -15,6 +15,7 @@ import type {
 import { PDFErrorCode } from '@/types/pdf';
 import { BasePDFProcessor } from '../processor';
 import { loadPdfLib } from '../loader';
+import { pruneUnreachablePdfObjects } from '../utils/prune-objects';
 
 /**
  * Remove Metadata options
@@ -109,7 +110,8 @@ export class RemoveMetadataProcessor extends BasePDFProcessor {
       let sourcePdf;
       try {
         sourcePdf = await pdfLib.PDFDocument.load(arrayBuffer, {
-          ignoreEncryption: true,
+          ignoreEncryption: false,
+          updateMetadata: false,
         });
       } catch (error) {
         if (error instanceof Error && error.message.includes('encrypt')) {
@@ -141,56 +143,42 @@ export class RemoveMetadataProcessor extends BasePDFProcessor {
         );
       }
 
-      // Store original metadata for reporting
-      const originalMetadata = {
-        title: sourcePdf.getTitle() || '',
-        author: sourcePdf.getAuthor() || '',
-        subject: sourcePdf.getSubject() || '',
-        keywords: sourcePdf.getKeywords() || '',
-        creator: sourcePdf.getCreator() || '',
-        producer: sourcePdf.getProducer() || '',
-        creationDate: sourcePdf.getCreationDate()?.toISOString() || '',
-        modificationDate: sourcePdf.getModificationDate()?.toISOString() || '',
-      };
-
-      // Track what was removed
+      const { PDFDict, PDFName } = pdfLib;
+      const name = (key: string) => PDFName.of(key);
+      const fields: Array<[keyof RemoveMetadataOptions, string, string]> = [
+        ['removeTitle', 'Title', 'title'],
+        ['removeAuthor', 'Author', 'author'],
+        ['removeSubject', 'Subject', 'subject'],
+        ['removeKeywords', 'Keywords', 'keywords'],
+        ['removeCreator', 'Creator', 'creator'],
+        ['removeProducer', 'Producer', 'producer'],
+        ['removeCreationDate', 'CreationDate', 'creationDate'],
+        ['removeModificationDate', 'ModDate', 'modificationDate'],
+      ];
+      const selected = fields.filter(([option]) => removeOptions[option]);
+      if (!selected.length) {
+        return this.createErrorOutput(PDFErrorCode.INVALID_OPTIONS, 'Select one or more metadata fields.');
+      }
       const removedFields: string[] = [];
-
-      this.updateProgress(50, 'Removing metadata...');
-
-      // Remove metadata based on options
-      if (removeOptions.removeTitle && originalMetadata.title) {
-        sourcePdf.setTitle('');
-        removedFields.push('title');
+      const removedXmp = sourcePdf.catalog.delete(name('Metadata'));
+      if (removedXmp) removedFields.push('XMP');
+      const infoRef = sourcePdf.context.trailerInfo.Info;
+      if (infoRef) {
+        const infoDict = sourcePdf.context.lookupMaybe(infoRef, PDFDict);
+        if (selected.length === fields.length) {
+          if (infoDict) {
+            for (const [, key, label] of selected) if (infoDict.has(name(key))) removedFields.push(label);
+            if (infoDict.keys().some(key => !fields.some(([, field]) => field === key.decodeText()))) {
+              removedFields.push('customMetadata');
+            }
+          }
+          delete sourcePdf.context.trailerInfo.Info;
+        } else if (infoDict) {
+          for (const [, key, label] of selected) if (infoDict.delete(name(key))) removedFields.push(label);
+        }
       }
-
-      if (removeOptions.removeAuthor && originalMetadata.author) {
-        sourcePdf.setAuthor('');
-        removedFields.push('author');
-      }
-
-      if (removeOptions.removeSubject && originalMetadata.subject) {
-        sourcePdf.setSubject('');
-        removedFields.push('subject');
-      }
-
-      if (removeOptions.removeKeywords && originalMetadata.keywords) {
-        sourcePdf.setKeywords([]);
-        removedFields.push('keywords');
-      }
-
-      if (removeOptions.removeCreator && originalMetadata.creator) {
-        sourcePdf.setCreator('');
-        removedFields.push('creator');
-      }
-
-      if (removeOptions.removeProducer && originalMetadata.producer) {
-        sourcePdf.setProducer('');
-        removedFields.push('producer');
-      }
-
-      // Note: pdf-lib doesn't support removing creation/modification dates directly
-      // They will be updated when saving
+      pruneUnreachablePdfObjects(sourcePdf, pdfLib);
+      this.updateProgress(65, 'Removed the selected document metadata and mirrored XMP metadata.');
 
       if (this.checkCancelled()) {
         return this.createErrorOutput(
@@ -221,7 +209,6 @@ export class RemoveMetadataProcessor extends BasePDFProcessor {
         originalSize,
         newSize,
         removedFields,
-        originalMetadata,
       });
 
     } catch (error) {

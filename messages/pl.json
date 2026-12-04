@@ -1,4 +1,56 @@
 {
+  "workspace": {
+    "title": "Przestrzeń robocza PDF",
+    "subtitle": "Otwórz dokument lub zacznij od pustej strony.",
+    "openPdf": "Otwórz PDF",
+    "createPdf": "Utwórz PDF",
+    "openStudio": "Otwórz Studio",
+    "newPdfName": "Bez tytułu.pdf",
+    "openFailed": "Nie można otworzyć wybranego pliku PDF. Sprawdź dostęp do pliku i spróbuj ponownie.",
+    "openTooLarge": "Wybrany plik PDF przekracza limit importu na Androidzie. Wybierz mniejszy dokument.",
+    "createFailed": "Nie można utworzyć pliku PDF. Spróbuj ponownie.",
+    "searchLabel": "Szukaj narzędzi PDF",
+    "searchPlaceholder": "Szukaj narzędzi, np. łączenie lub kompresja",
+    "clearSearch": "Wyczyść wyszukiwanie",
+    "openSearch": "Otwórz wyszukiwanie",
+    "closeSearch": "Zamknij wyszukiwanie",
+    "noSearchResults": "Brak narzędzi pasujących do zapytania.",
+    "categories": "Przeglądaj według kategorii",
+    "popular": "Popularne narzędzia",
+    "allTools": "Wszystkie narzędzia",
+    "favorites": "Ulubione",
+    "noFavorites": "Wybierz gwiazdkę obok narzędzia, aby przypiąć je tutaj.",
+    "recents": "Ostatnie pliki",
+    "noRecent": "Nie ma jeszcze historii plików.",
+    "filesDescription": "Otwórz plik PDF z urządzenia. Poniższa historia przechowuje jedynie nazwy, rozmiary i daty, a nie kopie dokumentów.",
+    "removeRecent": "Usuń {name} z historii",
+    "clearHistory": "Wyczyść historię",
+    "confirmHistoryClear": "Wyczyścić wszystkie wpisy w historii? Pliki nie zostaną usunięte.",
+    "confirmClear": "Wyczyść wszystkie wpisy",
+    "cancel": "Anuluj",
+    "loading": "Wczytywanie…",
+    "language": "Język",
+    "appearance": "Wygląd",
+    "theme": {
+      "system": "Ustawienie systemowe",
+      "light": "Jasny",
+      "dark": "Ciemny"
+    },
+    "switchLight": "Przełącz na tryb jasny",
+    "switchDark": "Przełącz na tryb ciemny",
+    "skipToContent": "Przejdź do treści głównej",
+    "menuOpen": "Otwórz menu",
+    "menuClose": "Zamknij menu",
+    "navigation": {
+      "label": "Nawigacja przestrzeni roboczej",
+      "home": "Start",
+      "tools": "Narzędzia",
+      "studio": "Studio",
+      "files": "Pliki",
+      "settings": "Ustawienia",
+      "more": "Więcej"
+    }
+  },
   "metadata": {
     "home": {
       "title": "PDFCraft — profesjonalne narzędzia PDF",
@@ -934,6 +986,11 @@
       "downloadSvg": "Pobierz zasób SVG"
     },
     "updater": {
+      "noCompatibleRelease": "Brak pliku do pobrania dla tego urządzenia",
+      "noCompatibleReleaseDesc": "Bieżące oficjalne wydanie nie udostępnia instalatora dla tej platformy.",
+      "downloadAndroid": "Pobierz plik APK na Androida",
+      "androidSigningNotice": "Jeśli Android zgłasza niezgodność podpisu, wykonaj kopię zapasową danych przed usunięciem zainstalowanej wersji.",
+      "connectionError": "Nie można zweryfikować oficjalnego wydania 90 PDF. Sprawdź połączenie i spróbuj ponownie.",
       "title": "Aktualizacja oprogramowania",
       "checkBtn": "Sprawdź aktualizacje",
       "checking": "Sprawdzanie aktualizacji...",
@@ -2425,6 +2482,12 @@
       "removedItems": "Usunięto:"
     },
     "flattenPdf": {
+      "flattenedItems": "Spłaszczone elementy:",
+      "noChanges": "Nie znaleziono pasujących formularzy, adnotacji ani warstw.",
+      "flattenFormsDesc": "Zabezpiecz pola formularza przed edycją, zachowując ich zapisany wygląd.",
+      "flattenAnnotationsDesc": "Scal widoczne wyróżnienia, notatki i pieczątki z treścią stron.",
+      "flattenLayers": "Połącz widoczne warstwy w obrazy",
+      "flattenLayersDesc": "Tylko w plikach PDF zawierających opcjonalne warstwy. Zachowuje wyłącznie warstwy widoczne; strony stają się obrazami i nie można zaznaczać tekstu.",
       "uploadLabel": "Prześlij plik PDF",
       "uploadDescription": "Przeciągnij i upuść plik PDF, aby go spłaszczyć.",
       "optionsTitle": "Opcje spłaszczania",

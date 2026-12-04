@@ -14,6 +14,7 @@ import type {
 import { PDFErrorCode } from '@/types/pdf';
 import { BasePDFProcessor } from '../processor';
 import { loadPdfLib } from '../loader';
+import { pruneUnreachablePdfObjects, removeFlattenedWidgets } from '../utils/prune-objects';
 
 /**
  * Flatten PDF options
@@ -33,7 +34,7 @@ export interface FlattenPDFOptions {
 const DEFAULT_FLATTEN_OPTIONS: FlattenPDFOptions = {
   flattenForms: true,
   flattenAnnotations: true,
-  flattenLayers: true,
+  flattenLayers: false,
 };
 
 /**
@@ -93,7 +94,7 @@ export class FlattenPDFProcessor extends BasePDFProcessor {
       let pdfDoc;
       try {
         pdfDoc = await pdfLib.PDFDocument.load(arrayBuffer, {
-          ignoreEncryption: true,
+          ignoreEncryption: false,
         });
       } catch (error) {
         if (error instanceof Error && error.message.includes('encrypt')) {
@@ -125,46 +126,73 @@ export class FlattenPDFProcessor extends BasePDFProcessor {
         );
       }
 
-      // Track what was flattened
+      if (!flattenOptions.flattenForms && !flattenOptions.flattenAnnotations && !flattenOptions.flattenLayers) {
+        return this.createErrorOutput(PDFErrorCode.INVALID_OPTIONS, 'Select one or more items to flatten.');
+      }
+
+      const { PDFDict, PDFArray, PDFName } = pdfLib;
+      const name = (key: string) => PDFName.of(key);
+      const fields = pdfDoc.catalog.has(name('AcroForm')) ? pdfDoc.getForm().getFields() : [];
       const flattenedItems: string[] = [];
-      let hasFormFields = false;
-
-      this.updateProgress(50, 'Flattening form fields...');
-
-      // Flatten form fields using pdf-lib's form.flatten() method
-      if (flattenOptions.flattenForms) {
-        try {
-          const form = pdfDoc.getForm();
-          const fields = form.getFields();
-
-          if (fields.length > 0) {
-            hasFormFields = true;
-            form.flatten();
-            flattenedItems.push(`${fields.length} form field(s)`);
-          }
-        } catch (e: any) {
-          // PDF might not have a form or form might be malformed
-          if (!e.message?.includes('getForm')) {
-            console.warn('Could not flatten forms:', e.message);
-          }
+      const hasFormFields = fields.length > 0;
+      const layers = pdfDoc.catalog.lookupMaybe(name('OCProperties'), PDFDict)
+        ?.lookupMaybe(name('OCGs'), PDFArray)?.size() ?? 0;
+      const annotationCount = pdfDoc.getPages().reduce((count, page) => {
+        const annots = page.node.lookupMaybe(name('Annots'), PDFArray);
+        if (!annots) return count;
+        for (let i = 0; i < annots.size(); i++) {
+          const subtype = annots.lookupMaybe(i, PDFDict)
+            ?.lookupMaybe(name('Subtype'), PDFName)?.decodeText();
+          if (subtype && !['Widget', 'Link', 'Popup'].includes(subtype)) count++;
         }
+        return count;
+      }, 0);
+
+      const rasterize = flattenOptions.flattenLayers && layers > 0;
+      if (rasterize && ((!flattenOptions.flattenForms && hasFormFields) ||
+          (!flattenOptions.flattenAnnotations && annotationCount > 0))) {
+        return this.createErrorOutput(PDFErrorCode.INVALID_OPTIONS,
+          'Flattening optional layers makes pages images. Select forms and annotations too, or disable layer flattening.');
+      }
+
+      let blob: Blob;
+      if (rasterize || (flattenOptions.flattenAnnotations && annotationCount > 0)) {
+        this.updateProgress(45, 'Baking annotations and visible appearances...');
+        const { loadPyMuPDF } = await import('../pymupdf-loader');
+        const pymupdf = await loadPyMuPDF();
+        if (!pymupdf || typeof pymupdf.bakePdfAppearances !== 'function') {
+          return this.createErrorOutput(PDFErrorCode.PROCESSING_FAILED,
+            'Local appearance flattening is not available on this device. The PDF has not changed.');
+        }
+        blob = await pymupdf.bakePdfAppearances(file, {
+          annotations: Boolean(flattenOptions.flattenAnnotations),
+          forms: Boolean(flattenOptions.flattenForms),
+          layers: rasterize,
+        });
+        if (flattenOptions.flattenAnnotations && annotationCount > 0) {
+          flattenedItems.push(`${annotationCount} annotation appearance(s)`);
+        }
+        if (rasterize) flattenedItems.push('Optional layers (visible appearance; pages rasterized)');
+        const check = await pdfLib.PDFDocument.load(await blob.arrayBuffer());
+        if (check.getPageCount() !== pageCount) throw new Error('Flattened page count changed.');
+      } else if (flattenOptions.flattenForms && hasFormFields) {
+        this.updateProgress(50, 'Flattening form fields...');
+        // Preserve the saved appearance font (including Arabic/custom fonts)
+        // instead of regenerating existing text using standard Helvetica.
+        pdfDoc.getForm().flatten({ updateFieldAppearances: false });
+        removeFlattenedWidgets(pdfDoc, pdfLib);
+        pruneUnreachablePdfObjects(pdfDoc, pdfLib);
+        const flattenedPdfBytes = await pdfDoc.save({ useObjectStreams: true });
+        blob = new Blob([new Uint8Array(flattenedPdfBytes)], { type: 'application/pdf' });
+      } else {
+        blob = new Blob([arrayBuffer], { type: 'application/pdf' });
       }
 
       if (this.checkCancelled()) {
-        return this.createErrorOutput(
-          PDFErrorCode.PROCESSING_CANCELLED,
-          'Processing was cancelled.'
-        );
+        return this.createErrorOutput(PDFErrorCode.PROCESSING_CANCELLED, 'Processing was cancelled.');
       }
-
-      this.updateProgress(80, 'Saving flattened PDF...');
-
-      // Save the flattened PDF
-      const flattenedPdfBytes = await pdfDoc.save({ useObjectStreams: true });
-
-      // Create blob from the Uint8Array
-      const blob = new Blob([new Uint8Array(flattenedPdfBytes)], { type: 'application/pdf' });
-      const newSize = flattenedPdfBytes.length;
+      if (flattenOptions.flattenForms && hasFormFields) flattenedItems.push(`${fields.length} form field(s)`);
+      const newSize = blob.size;
 
       this.updateProgress(100, 'Complete!');
 
@@ -177,7 +205,8 @@ export class FlattenPDFProcessor extends BasePDFProcessor {
         newSize,
         flattenedItems,
         hasFormFields,
-        flattened: true,
+        flattened: flattenedItems.length > 0,
+        rasterized: Boolean(rasterize),
       });
 
     } catch (error) {

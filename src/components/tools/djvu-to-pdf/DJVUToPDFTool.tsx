@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState, useCallback, useRef } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { isTauri } from '@/lib/tauri-bridge';
 import { FileText, Trash2, RefreshCw, CheckCircle2, AlertCircle, Settings2 } from 'lucide-react';
 import { FileUploader } from '../FileUploader';
 import { ProcessingProgress, ProcessingStatus } from '../ProcessingProgress';
@@ -20,7 +21,10 @@ export interface DJVUToPDFToolProps {
 }
 
 export function DJVUToPDFTool({ className = '' }: DJVUToPDFToolProps) {
+    const locale = useLocale();
     const t = useTranslations('common');
+    const [installed, setInstalled] = React.useState(false);
+    React.useEffect(() => setInstalled(isTauri()), []);
     const tTools = useTranslations('tools');
 
     const [file, setFile] = useState<UploadedFile | null>(null);
@@ -118,6 +122,14 @@ export function DJVUToPDFTool({ className = '' }: DJVUToPDFToolProps) {
 
     const isProcessing = status === 'processing' || status === 'uploading';
     const canConvert = file && !isProcessing;
+
+    if (installed) {
+        return <p role="status" className="rounded-lg border p-4 text-sm">
+            {locale === 'ar'
+                ? 'تحويل DjVu غير متاح في التطبيق المثبّت. استخدم أداة موثوقة لتحويل الملف محليًا إلى PDF.'
+                : 'DjVu conversion is not available in the installed app. Use a trusted tool to convert the file locally to PDF.'}
+        </p>;
+    }
 
     return (
         <div className={`space-y-8 ${className}`.trim()}>

@@ -118,7 +118,7 @@ export class PDFToSVGProcessor extends BasePDFProcessor {
 
             // Load the PDF document using legacy pdfjs
             const arrayBuffer = await file.arrayBuffer();
-            const pdf = await pdfjs.getDocument({ data: arrayBuffer }).promise;
+            const pdf = await pdfjs.getDocument({ data: arrayBuffer, isEvalSupported: false }).promise;
             const totalPages = pdf.numPages;
 
             // Determine which pages to convert

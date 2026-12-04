@@ -11,6 +11,58 @@ import { ToolContent } from '@/types/tool';
  * Each tool has: title, metaDescription, keywords, description, howToUse (3+ steps), useCases (3+ scenarios), faq (3+ questions)
  */
 export const toolContentEn: Record<string, ToolContent> = {
+  'pdf-to-html': {
+    title: "PDF to HTML",
+    metaDescription: "Export selectable PDF text as a UTF-8 web document with page sections. Layout and images are not recreated.",
+    keywords: ["PDF", "to", "HTML"],
+    description: "<p>Export selectable PDF text as a UTF-8 web document with page sections. Layout and images are not recreated.</p>",
+    howToUse: [
+      { step: 1, title: "Choose a source file", description: "Choose a source file" },
+      { step: 2, title: "Convert locally", description: "Convert locally" },
+      { step: 3, title: "Save the result", description: "Save the result" },
+    ],
+    useCases: [],
+    faq: [],
+  },
+  'pdf-to-txt': {
+    title: "PDF to TXT",
+    metaDescription: "Extract selectable text to a UTF-8 text file. Use OCR first for scanned pages.",
+    keywords: ["PDF", "to", "TXT"],
+    description: "<p>Extract selectable text to a UTF-8 text file. Use OCR first for scanned pages.</p>",
+    howToUse: [
+      { step: 1, title: "Choose a source file", description: "Choose a source file" },
+      { step: 2, title: "Convert locally", description: "Convert locally" },
+      { step: 3, title: "Save the result", description: "Save the result" },
+    ],
+    useCases: [],
+    faq: [],
+  },
+  'pdf-to-csv': {
+    title: "PDF to CSV",
+    metaDescription: "Export detected tables as CSV. Check column order and values against the original before using them.",
+    keywords: ["PDF", "to", "CSV"],
+    description: "<p>Export detected tables as CSV. Check column order and values against the original before using them.</p>",
+    howToUse: [
+      { step: 1, title: "Choose a source file", description: "Choose a source file" },
+      { step: 2, title: "Convert locally", description: "Convert locally" },
+      { step: 3, title: "Save the result", description: "Save the result" },
+    ],
+    useCases: [],
+    faq: [],
+  },
+  'html-to-pdf': {
+    title: "HTML to PDF",
+    metaDescription: "Create a PDF from the text and structure in a local HTML file, without loading its external resources.",
+    keywords: ["HTML", "to", "PDF"],
+    description: "<p>Create a PDF from the text and structure in a local HTML file, without loading its external resources.</p>",
+    howToUse: [
+      { step: 1, title: "Choose a source file", description: "Choose a source file" },
+      { step: 2, title: "Convert locally", description: "Convert locally" },
+      { step: 3, title: "Save the result", description: "Save the result" },
+    ],
+    useCases: [],
+    faq: [],
+  },
   // ==================== POPULAR TOOLS ====================
   'pdf-multi-tool': {
     title: 'PDF Multi Tool',
@@ -1437,7 +1489,7 @@ export const toolContentEn: Record<string, ToolContent> = {
     metaDescription: 'Convert PDF to PowerPoint presentation. Each page becomes a high-quality slide.',
     keywords: ['pdf to pptx', 'pdf to powerpoint', 'convert pdf slides', 'pdf presentation'],
     description: `
-      <p>PDF to PowerPoint converts your PDF documents into editable PowerPoint presentations (PPTX). Each PDF page is transformed into a high-quality slide, preserving the visual layout perfectly.</p>
+      <p>PDF to PowerPoint exports an image-based PowerPoint presentation (PPTX). Each PDF page becomes one image on a separate slide. The original PDF text and objects cannot be edited in PowerPoint.</p>
       <p>This tool is ideal for converting reports, handouts, or any PDF content into presentation format. You can choose the image quality (DPI) to balance between file size and visual clarity.</p>
       <p>All conversion happens locally in your browser, ensuring your documents remain private and secure.</p>
     `,
@@ -1448,8 +1500,8 @@ export const toolContentEn: Record<string, ToolContent> = {
     ],
     useCases: [
       { title: 'Presentation Creation', description: 'Convert PDF reports or documents into presentation slides for meetings.', icon: 'presentation' },
-      { title: 'Training Materials', description: 'Transform PDF training documents into interactive PowerPoint presentations.', icon: 'book-open' },
-      { title: 'Content Repurposing', description: 'Convert existing PDF content into editable slide format for further customization.', icon: 'refresh-cw' },
+      { title: 'Training Materials', description: 'Present PDF training documents as a slide deck.', icon: 'book-open' },
+      { title: 'Content Repurposing', description: 'Reuse existing PDF pages as slide images and add new content in PowerPoint.', icon: 'refresh-cw' },
     ],
     faq: [
       { question: 'Will the slides be editable?', answer: 'Each slide contains a high-quality image of the PDF page. You can add text, shapes, and annotations on top in PowerPoint.' },
@@ -1774,28 +1826,14 @@ export const toolContentEn: Record<string, ToolContent> = {
   },
 
   'timestamp-pdf': {
-    title: 'Timestamp PDF',
-    metaDescription: 'Add RFC 3161 trusted timestamps to PDF documents. Prove document existence at a specific point in time without certificates.',
-    keywords: ['timestamp pdf', 'rfc 3161', 'tsa server', 'trusted timestamping', 'proof of existence'],
-    description: `
-      <p>Timestamp PDF adds RFC 3161 compliant trusted timestamps to your PDF documents using external Time Stamping Authorities (TSA). It provides legally-binding mathematical proof that a document existed in a specific, unaltered state at a precise instant in time.</p>
-      <p>Select from global trusted TSA servers such as DigiCert, Sectigo, SSL.com, FreeTSA, or MeSign. No personal signing certificates are required to secure your documents against future tampering.</p>
-      <p>Supports fully secure local hashing before handshake, guaranteeing absolute document contents remain 100% confidential.</p>
-    `,
-    howToUse: [
-      { step: 1, title: 'Upload PDF Document', description: 'Select the target PDF file you want to timestamp.' },
-      { step: 2, title: 'Select TSA Server', description: 'Choose a trusted global Time Stamping Authority from the list.' },
-      { step: 3, title: 'Apply and Timestamp', description: 'Click Timestamp to fetch secure response from TSA and embed the token.' },
-    ],
-    useCases: [
-      { title: 'Intellectual Property', description: 'Establish clear priority proof of patents, drafts, and ideas before public release.', icon: 'lightbulb' },
-      { title: 'Financial Auditing', description: 'Provide certified tamper-proof logging of ledger archives and balance reports.', icon: 'activity' },
-      { title: 'Legal Contracts', description: 'Lock legal agreements with a trusted time proof to avoid backdating arguments.', icon: 'file-check' },
-    ],
+    title: 'Trusted PDF Timestamp',
+    metaDescription: 'RFC 3161 trusted timestamping is unavailable in this release.',
+    keywords: ['timestamp pdf', 'rfc 3161', 'time stamp authority'],
+    description: '<p>This release does not issue trusted RFC 3161 tokens or send files or hashes to timestamping authorities.</p>',
+    howToUse: [],
+    useCases: [],
     faq: [
-      { question: 'What is a trusted timestamp (RFC 3161)?', answer: 'An RFC 3161 timestamp is a cryptographically signed token issued by a recognized third-party authority (TSA) that links a document hash to a specific, verified clock source.' },
-      { question: 'Do I need a digital certificate?', answer: 'No, the cryptographic signature is provided directly by the trusted TSA server, making the process effortless for document owners.' },
-      { question: 'Does the TSA see my document contents?', answer: 'Never. The tool only sends a secure SHA-256 hash of your document to the TSA server, keeping your actual document completely private.' },
+      { question: 'What is a trusted timestamp?', answer: 'A trusted time stamping authority signs a token that associates a document fingerprint with a verified time. A local clock is not a trusted timestamp.' },
     ],
   },
 

@@ -15,6 +15,70 @@ import type {
 import { PDFErrorCode } from '@/types/pdf';
 import { BasePDFProcessor } from '../processor';
 import { loadPdfLib } from '../loader';
+import { withBasePath } from '../../utils/path';
+import type { PDFFont } from 'pdf-lib';
+import bidiFactory from 'bidi-js';
+import { ARABIC_FONT_PATH, ARABIC_SCRIPT, readBundledConversionFont } from '../utils/conversion-fonts';
+
+const bidi = bidiFactory();
+const bidiControls = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
+const ARABIC_DECIMAL_DIGITS = /^[\u0660-\u0669\u06F0-\u06F9]+$/u;
+
+interface LineRun {
+  text: string;
+  width: number;
+  font: PDFFont;
+  x: number;
+}
+
+/** Return logical runs with visual x positions. Fontkit shapes (but cannot
+ * lay out mixed-direction paragraphs); Unicode bidi decides run positions. */
+function makeLineRuns(text: string, fontFor: (ch: string) => PDFFont, size: number): {
+  runs: LineRun[]; width: number; rtl: boolean;
+} {
+  const embedding = bidi.getEmbeddingLevels(text);
+  const runs: Array<LineRun & { level: number }> = [];
+  const runAt: Array<number> = new Array(text.length).fill(-1);
+  let index = 0;
+  for (const logical of text) {
+    const length = logical.length;
+    if (!bidiControls.test(logical)) {
+      const ch = logical;
+      const font = fontFor(ch);
+      const level = embedding.levels[index] || 0;
+      const last = runs[runs.length - 1];
+      if (last && last.font === font && last.level === level) last.text += ch;
+      else runs.push({ text: ch, level, width: 0, x: 0, font });
+      runAt.fill(runs.length - 1, index, index + length);
+    }
+    index += length;
+  }
+  for (const run of runs) {
+    // Fontkit treats any Arabic-script standalone run (even digits) as RTL.
+    // These glyphs have no joining forms and should remain in numeric order.
+    if (!(run.level & 1) && ARABIC_DECIMAL_DIGITS.test(run.text)) {
+      run.text = [...run.text].reverse().join('');
+    }
+    run.width = run.font.widthOfTextAtSize(run.text, size);
+  }
+
+  const order = Array.from({ length: text.length }, (_, i) => i);
+  for (const [first, last] of bidi.getReorderSegments(text, embedding)) {
+    for (let i = first, j = last; i < j; i++, j--) {
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+  }
+  let x = 0;
+  const seen = new Set<number>();
+  for (const logicalIndex of order) {
+    const runIndex = runAt[logicalIndex];
+    if (runIndex < 0 || seen.has(runIndex)) continue;
+    seen.add(runIndex);
+    runs[runIndex].x = x;
+    x += runs[runIndex].width;
+  }
+  return { runs, width: x, rtl: Boolean((embedding.paragraphs[0]?.level ?? 0) & 1) };
+}
 
 /**
  * Page size presets in points (72 points = 1 inch)
@@ -58,7 +122,7 @@ export const AVAILABLE_FONTS = [
   { id: 'noto-sans-tc', name: 'Noto Sans TC (繁體中文)', type: 'noto', url: 'https://raw.githack.com/googlefonts/noto-cjk/main/Sans/OTF/TraditionalChinese/NotoSansCJKtc-Regular.otf' },
   { id: 'noto-sans-jp', name: 'Noto Sans JP (日本語)', type: 'noto', url: 'https://raw.githack.com/googlefonts/noto-cjk/main/Sans/OTF/Japanese/NotoSansCJKjp-Regular.otf' },
   { id: 'noto-sans-kr', name: 'Noto Sans KR (한국어)', type: 'noto', url: 'https://raw.githack.com/googlefonts/noto-cjk/main/Sans/OTF/Korean/NotoSansCJKkr-Regular.otf' },
-  { id: 'noto-sans-arabic', name: 'Noto Sans Arabic (العربية)', type: 'noto', url: 'https://raw.githack.com/googlefonts/noto-fonts/main/hinted/ttf/NotoSansArabic/NotoSansArabic-Regular.ttf' },
+  { id: 'noto-sans-arabic', name: 'Noto Sans Arabic (العربية)', type: 'noto', url: ARABIC_FONT_PATH },
   { id: 'noto-sans-hebrew', name: 'Noto Sans Hebrew (עברית)', type: 'noto', url: 'https://raw.githack.com/googlefonts/noto-fonts/main/hinted/ttf/NotoSansHebrew/NotoSansHebrew-Regular.ttf' },
   { id: 'noto-sans-thai', name: 'Noto Sans Thai (ไทย)', type: 'noto', url: 'https://raw.githack.com/googlefonts/noto-fonts/main/hinted/ttf/NotoSansThai/NotoSansThai-Regular.ttf' },
   { id: 'noto-sans-devanagari', name: 'Noto Sans Devanagari (हिन्दी)', type: 'noto', url: 'https://raw.githack.com/googlefonts/noto-fonts/main/unhinted/ttf/NotoSansDevanagari/NotoSansDevanagari-Regular.ttf' },
@@ -194,7 +258,7 @@ async function loadFont(fontId: string, url: string): Promise<ArrayBuffer> {
   }
 
   // Fetch from URL
-  const response = await fetch(url);
+  const response = await fetch(url.startsWith('/') ? withBasePath(url) : url);
 
   if (!response.ok) {
     throw new Error(`Failed to load font: ${fontId}`);
@@ -238,6 +302,7 @@ export class TextToPDFProcessor extends BasePDFProcessor {
     const pdfOptions: TextToPDFOptions = {
       ...DEFAULT_OPTIONS,
       ...(options as Partial<TextToPDFOptions>),
+      margin: { ...DEFAULT_OPTIONS.margin, ...(options.margin as Partial<TextToPDFOptions['margin']>) },
     };
 
     const hasDirectText = pdfOptions.directText && pdfOptions.directText.trim().length > 0;
@@ -301,12 +366,28 @@ export class TextToPDFProcessor extends BasePDFProcessor {
         const fontBytes = await loadFont(fontConfig.id, (fontConfig as { url: string }).url);
 
         this.updateProgress(40, 'Embedding font...');
-        font = await pdfDoc.embedFont(fontBytes, { subset: false });
+        font = await pdfDoc.embedFont(fontBytes, { subset: fontConfig.id === 'noto-sans-arabic' });
       }
+
+      let arabic = fontConfig.id === 'noto-sans-arabic' ? font : undefined;
+      if (!arabic && ARABIC_SCRIPT.test(combinedText)) {
+        const fontkit = await import('@pdf-lib/fontkit');
+        pdfDoc.registerFontkit(fontkit.default || fontkit);
+        arabic = await pdfDoc.embedFont(await readBundledConversionFont(ARABIC_FONT_PATH), { subset: true });
+      }
+      const fallback = fontConfig.id === 'helvetica' ? font : await pdfDoc.embedFont(pdfLib.StandardFonts.Helvetica);
+      const fonts = [...new Set([font, ...(arabic ? [arabic] : []), fallback])];
+      const coverage = new Map(fonts.map(item => [item, new Set(item.getCharacterSet())]));
+      const fontFor = (ch: string) => {
+        const ordered = arabic && ARABIC_SCRIPT.test(ch) ? [arabic, ...fonts] : fonts;
+        const result = ordered.find(item => coverage.get(item)!.has(ch.codePointAt(0)!));
+        if (!result) throw new Error('Some characters are not supported by the selected fonts. Choose a font for this script.');
+        return result;
+      };
 
       this.updateProgress(50, 'Creating PDF pages...');
 
-      await this.createPdfFromText(pdfDoc, combinedText, pdfOptions, font, pdfLib);
+      await this.createPdfFromText(pdfDoc, combinedText, pdfOptions, fontFor, pdfLib);
 
       this.updateProgress(90, 'Saving PDF...');
 
@@ -323,6 +404,7 @@ export class TextToPDFProcessor extends BasePDFProcessor {
       });
 
     } catch (error) {
+      if (this.checkCancelled()) return this.createErrorOutput(PDFErrorCode.PROCESSING_CANCELLED, 'Processing was cancelled.');
       return this.createErrorOutput(
         PDFErrorCode.PROCESSING_FAILED,
         'Failed to convert text to PDF.',
@@ -335,7 +417,7 @@ export class TextToPDFProcessor extends BasePDFProcessor {
     pdfDoc: Awaited<ReturnType<typeof loadPdfLib>>['PDFDocument'] extends { create(): Promise<infer T> } ? T : never,
     text: string,
     options: TextToPDFOptions,
-    font: Awaited<ReturnType<typeof pdfDoc.embedFont>>,
+    fontFor: (ch: string) => PDFFont,
     pdfLib: Awaited<ReturnType<typeof loadPdfLib>>
   ): Promise<void> {
     let pageWidth: number;
@@ -360,83 +442,71 @@ export class TextToPDFProcessor extends BasePDFProcessor {
     const textColor = options.textColor;
     const textWidth = pageWidth - margin.left - margin.right;
 
-    let page = pdfDoc.addPage([pageWidth, pageHeight]);
-    let y = pageHeight - margin.top;
+    if (![pageWidth, pageHeight, fontSize, lineHeight, ...Object.values(margin)].every(Number.isFinite)
+      || pageWidth <= 0 || pageHeight <= 0 || fontSize <= 0 || lineHeight <= 0
+      || Object.values(margin).some(value => value < 0)
+      || textWidth <= 0 || pageHeight - margin.top - margin.bottom < fontSize) {
+      throw new Error('Page size, margins, or font size leaves no room to draw text.');
+    }
 
-    const paragraphs = text.split('\n');
+    const normalized = text.replace(/\r\n?/g, '\n').replace(/\t/g, '    ');
+    const paragraphs = options.preserveLineBreaks
+      ? normalized.split('\n') : [normalized.replace(/\s+/gu, ' ').trim()];
+    let page = pdfDoc.addPage([pageWidth, pageHeight]);
+    let y = pageHeight - margin.top - fontSize;
+    const layout = (value: string) => makeLineRuns(value, fontFor, fontSize);
+    const color = pdfLib.rgb(textColor.r, textColor.g, textColor.b);
+
+    const drawLine = (value: string) => {
+      if (y < margin.bottom) {
+        page = pdfDoc.addPage([pageWidth, pageHeight]);
+        y = pageHeight - margin.top - fontSize;
+      }
+      if (value) {
+        const line = layout(value);
+        const startX = line.rtl ? Math.max(margin.left, pageWidth - margin.right - line.width) : margin.left;
+        for (const run of line.runs) {
+          page.drawText(run.text, { x: startX + run.x, y, size: fontSize, font: run.font, color });
+        }
+      }
+      y -= lineHeight;
+    };
 
     for (const paragraph of paragraphs) {
-      if (paragraph.trim() === '') {
-        y -= lineHeight;
-        if (y < margin.bottom) {
-          page = pdfDoc.addPage([pageWidth, pageHeight]);
-          y = pageHeight - margin.top;
-        }
+      if (this.checkCancelled()) throw new Error('Processing was cancelled.');
+      if (!options.wrapLines || !paragraph.trim()) {
+        drawLine(paragraph.trimEnd());
         continue;
       }
 
-      // Word wrap
-      const words = paragraph.split(' ');
-      let currentLine = '';
-
-      for (const word of words) {
-        if (!word) continue;
-
-        const testLine = currentLine ? `${currentLine} ${word}` : word;
-        let testWidth: number;
-
-        try {
-          testWidth = font.widthOfTextAtSize(testLine, fontSize);
-        } catch {
-          // Skip unsupported characters
+      let line = '';
+      for (const token of paragraph.match(/\s+|\S+/gu) ?? []) {
+        if (layout(line + token).width <= textWidth) {
+          line += token;
+          continue;
+        }
+        if (line.trimEnd()) drawLine(line.trimEnd());
+        line = '';
+        if (!token.trim()) continue;
+        if (layout(token).width <= textWidth) {
+          line = token;
           continue;
         }
 
-        if (testWidth > textWidth && currentLine) {
-          // Draw current line
-          try {
-            page.drawText(currentLine, {
-              x: margin.left,
-              y,
-              size: fontSize,
-              font,
-              color: pdfLib.rgb(textColor.r, textColor.g, textColor.b),
-            });
-          } catch {
-            // Skip if drawing fails
+        // A single unbroken word can still overflow on phones/small pages.
+        const chunks = typeof Intl.Segmenter === 'function'
+          ? Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(token), item => item.segment)
+          : Array.from(token);
+        for (const chunk of chunks) {
+          if (line && layout(line + chunk).width > textWidth) {
+            drawLine(line);
+            line = chunk;
+          } else {
+            line += chunk;
           }
-
-          y -= lineHeight;
-          if (y < margin.bottom) {
-            page = pdfDoc.addPage([pageWidth, pageHeight]);
-            y = pageHeight - margin.top;
-          }
-          currentLine = word;
-        } else {
-          currentLine = testLine;
         }
       }
-
-      // Draw remaining text
-      if (currentLine) {
-        try {
-          page.drawText(currentLine, {
-            x: margin.left,
-            y,
-            size: fontSize,
-            font,
-            color: pdfLib.rgb(textColor.r, textColor.g, textColor.b),
-          });
-        } catch {
-          // Skip if drawing fails
-        }
-
-        y -= lineHeight;
-        if (y < margin.bottom) {
-          page = pdfDoc.addPage([pageWidth, pageHeight]);
-          y = pageHeight - margin.top;
-        }
-      }
+      if (line.trimEnd()) drawLine(line.trimEnd());
     }
   }
 

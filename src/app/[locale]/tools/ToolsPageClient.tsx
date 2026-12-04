@@ -3,17 +3,14 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
-import { Search, X, Filter, Star } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { Header } from '@/components/layout/Header';
-import { Footer } from '@/components/layout/Footer';
 import { ToolGrid } from '@/components/tools/ToolGrid';
-import { ToolCard } from '@/components/tools/ToolCard';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
 import { getAllTools, getToolsByCategory, getToolById } from '@/config/tools';
 import { toolMatchesQuery } from '@/lib/utils/search';
 import { type Locale } from '@/lib/i18n/config';
-import { CATEGORY_INFO, type ToolCategory } from '@/types/tool';
+import { type ToolCategory } from '@/types/tool';
 import { useFavorites } from '@/hooks/useFavorites';
 
 type CategoryFilter = ToolCategory | 'all' | 'favorites';
@@ -28,15 +25,6 @@ export default function ToolsPageClient({ locale, localizedToolContent }: ToolsP
   const searchParams = useSearchParams();
   const allTools = getAllTools();
   const { favorites, isLoaded: favoritesLoaded, favoritesCount } = useFavorites();
-
-  const categoryTranslationKeys: Record<ToolCategory, string> = {
-    'edit-annotate': 'editAnnotate',
-    'convert-to-pdf': 'convertToPdf',
-    'convert-from-pdf': 'convertFromPdf',
-    'organize-manage': 'organizeManage',
-    'optimize-repair': 'optimizeRepair',
-    'secure-pdf': 'securePdf',
-  };
 
   // Read initial values from URL search params (client-side)
   const allowedCategories: CategoryFilter[] = ['all', 'favorites', 'edit-annotate', 'convert-to-pdf', 'convert-from-pdf', 'organize-manage', 'optimize-repair', 'secure-pdf'];
@@ -56,7 +44,6 @@ export default function ToolsPageClient({ locale, localizedToolContent }: ToolsP
     setSelectedCategory(allowedCategories.includes(category as CategoryFilter) ? category as CategoryFilter : 'all');
     setSearchQuery(query);
   }, [searchParams]);
-  const [showFilters, setShowFilters] = useState(false);
 
   // Filter tools based on search and category
   const filteredTools = useMemo(() => {
@@ -83,12 +70,11 @@ export default function ToolsPageClient({ locale, localizedToolContent }: ToolsP
   }, [allTools, selectedCategory, searchQuery, favorites, localizedToolContent]);
 
   // Category options
-  const categories: { value: CategoryFilter; label: string; icon?: React.ReactNode }[] = [
+  const categories: { value: CategoryFilter; label: string }[] = [
     { value: 'all', label: t('toolsPage.allTools') },
     {
       value: 'favorites',
       label: t('tools.favorite.title'),
-      icon: <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
     },
     { value: 'edit-annotate', label: t('home.categories.editAnnotate') },
     { value: 'convert-to-pdf', label: t('home.categories.convertToPdf') },
@@ -107,195 +93,48 @@ export default function ToolsPageClient({ locale, localizedToolContent }: ToolsP
     setSelectedCategory('all');
   }, []);
 
+  const filtered = Boolean(searchQuery.trim()) || selectedCategory !== 'all';
   return (
-    <div className="min-h-screen flex flex-col overflow-x-clip bg-[hsl(var(--color-background))]">
-      <Header locale={locale} />
-
-      <main className="flex-1">
-        {/* Page Header */}
-        <section className="relative pt-28 pb-10 sm:pt-36 sm:pb-16 overflow-hidden">
-          {/* Animated Background Blobs (Subtle) */}
-          <div className="absolute top-0 left-0 w-full h-full overflow-hidden pointer-events-none -z-10">
-            <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-[hsl(var(--color-primary)/0.05)] rounded-full mix-blend-multiply filter blur-3xl opacity-50" />
-            <div className="absolute bottom-0 left-0 w-[400px] h-[400px] bg-[hsl(var(--color-accent)/0.05)] rounded-full mix-blend-multiply filter blur-3xl opacity-50" />
+    <div className="min-h-[100dvh] bg-[hsl(var(--color-background))]">
+      <Header locale={locale} showSearch={false} />
+      <main id="main-content" tabIndex={-1}
+        className="mx-auto max-w-6xl space-y-4 px-4 pb-8 pt-[calc(var(--app-safe-top)+4.8rem)] sm:px-6 sm:pt-[calc(var(--app-safe-top)+6rem)]">
+        <header><h1 className="text-xl font-bold sm:text-2xl">{t('toolsPage.title')}</h1></header>
+        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(12rem,auto)_auto]">
+          <div className="flex items-center gap-2 rounded-xl border border-[hsl(var(--color-border))] bg-[hsl(var(--color-card))] px-3 focus-within:ring-2 focus-within:ring-[hsl(var(--color-ring))]">
+            <Search size={20} aria-hidden="true" className="shrink-0 text-[hsl(var(--color-muted-foreground))]" />
+            <input id="workspace-search" type="search" dir="auto" autoComplete="off" value={searchQuery}
+              onChange={event => setSearchQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') handleClearSearch(); }}
+              placeholder={t('tools.search.placeholder')} aria-label={t('workspace.searchLabel')}
+              className="min-h-12 min-w-0 flex-1 bg-transparent text-base outline-none [&::-webkit-search-cancel-button]:hidden" />
+            {searchQuery && <button type="button" className="grid size-11 shrink-0 place-items-center" onClick={handleClearSearch}
+              aria-label={t('workspace.clearSearch')}><X size={18} aria-hidden="true" /></button>}
           </div>
-
-          <div className="container mx-auto px-4 relative z-10">
-            <div className="max-w-3xl mx-auto text-center">
-              <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold text-[hsl(var(--color-foreground))] mb-4 sm:mb-6">
-                <span className="text-gradient">{t('toolsPage.title')}</span>
-              </h1>
-              <p className="text-base sm:text-lg text-[hsl(var(--color-muted-foreground))] mb-6 sm:mb-10 leading-relaxed">
-                {t('toolsPage.subtitle', { count: allTools.length })}
-              </p>
-
-              {/* Search Bar */}
-              <div className="relative max-w-2xl mx-auto">
-                <div className="relative group">
-                  <Search className="absolute left-5 top-1/2 -translate-y-1/2 h-5 w-5 text-[hsl(var(--color-primary))] group-focus-within:text-[hsl(var(--color-primary))] transition-colors z-10" aria-hidden="true" />
-                  <input
-                    type="search"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder={t('tools.search.placeholder')}
-                    className="w-full pl-14 pr-12 py-4 text-lg rounded-2xl border border-[hsl(var(--color-border))] bg-[hsl(var(--color-card))] dark:bg-[hsl(var(--color-card))] text-[hsl(var(--color-foreground))] placeholder:text-[hsl(var(--color-muted-foreground))] shadow-md focus:outline-none focus:ring-4 focus:ring-[hsl(var(--color-primary)/0.15)] focus:border-[hsl(var(--color-primary))] transition-all"
-                    aria-label="Search tools"
-                  />
-                  {searchQuery && (
-                    <button
-                      onClick={handleClearSearch}
-                      className="absolute right-4 top-1/2 -translate-y-1/2 p-2 hover:bg-[hsl(var(--color-muted))] rounded-full transition-colors"
-                      aria-label="Clear search"
-                    >
-                      <X className="h-5 w-5 text-[hsl(var(--color-muted-foreground))]" aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Filters and Tools */}
-        <section className="py-8 bg-[hsl(var(--color-muted)/0.3)] min-h-[500px]">
-          <div className="container mx-auto px-4">
-            {/* Filter Bar */}
-            <div className="flex flex-col md:flex-row items-center gap-6 mb-10 sticky top-20 z-40 py-4 px-6 rounded-2xl glass-card transition-all">
-              {/* Mobile Filter Toggle */}
-              <Button
-                variant="outline"
-                className="md:hidden w-full"
-                onClick={() => setShowFilters(!showFilters)}
-                aria-expanded={showFilters}
-                aria-controls="category-filters"
-              >
-                <Filter className="h-4 w-4 mr-2" aria-hidden="true" />
-                {t('toolsPage.filters')}
-              </Button>
-
-              {/* Category Filters */}
-              <div
-                className={`flex flex-wrap gap-2 ${showFilters ? 'block w-full' : 'hidden md:flex flex-1'}`}
-                role="group"
-                aria-label="Filter by category"
-              >
-                {categories.map((cat) => (
-                  <button
-                    key={cat.value}
-                    onClick={() => setSelectedCategory(cat.value)}
-                    aria-pressed={selectedCategory === cat.value}
-                    className={`
-                      px-4 py-2 rounded-full text-sm font-medium transition-all duration-200 flex items-center gap-1.5
-                      ${selectedCategory === cat.value
-                        ? cat.value === 'favorites'
-                          ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 shadow-md'
-                          : 'bg-[hsl(var(--color-primary))] text-white shadow-md shadow-primary/25'
-                        : 'bg-transparent text-[hsl(var(--color-muted-foreground))] hover:bg-[hsl(var(--color-muted))] hover:text-[hsl(var(--color-foreground))]'
-                      }
-                    `}
-                  >
-                    {cat.icon}
-                    {cat.label}
-                    {cat.value === 'favorites' && favoritesLoaded && (
-                      <span className={`ml-0.5 text-xs ${selectedCategory === cat.value ? 'opacity-100' : 'opacity-60'}`}>
-                        ({favoritesCount})
-                      </span>
-                    )}
-                    {cat.value !== 'all' && cat.value !== 'favorites' && (
-                      <span className={`ml-0.5 text-xs ${selectedCategory === cat.value ? 'opacity-100' : 'opacity-60'}`}>
-                        ({getToolsByCategory(cat.value as ToolCategory).length})
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-
-              {/* Clear Filters */}
-              {(searchQuery || selectedCategory !== 'all') && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={handleClearFilters}
-                  className="ml-auto text-sm text-[hsl(var(--color-muted-foreground))]"
-                >
-                  {t('toolsPage.clearAll')}
-                </Button>
-              )}
-            </div>
-
-            {/* Results Count */}
-            <div className="mb-6 px-2">
-              <p className="text-sm text-[hsl(var(--color-muted-foreground))]">
-                {selectedCategory === 'favorites'
-                  ? `${filteredTools.length} ${t('tools.favorite.title').toLowerCase()}`
-                  : filteredTools.length === allTools.length
-                    ? t('toolsPage.showingAll', { count: allTools.length })
-                    : t('toolsPage.showingFiltered', { filtered: filteredTools.length, total: allTools.length })}
-                {searchQuery && ` ${t('toolsPage.forQuery', { query: searchQuery })}`}
-                {selectedCategory !== 'all' && selectedCategory !== 'favorites' && ` ${t('toolsPage.inCategory', { category: t(`home.categories.${categoryTranslationKeys[selectedCategory as ToolCategory]}`) })}`}
-              </p>
-            </div>
-
-            {/* Tools Grid */}
-            {filteredTools.length > 0 ? (
-              selectedCategory === 'all' && !searchQuery ? (
-                // Show grouped by category when no filters
-                <ToolGrid
-                  tools={filteredTools}
-                  locale={locale}
-                  localizedToolContent={localizedToolContent}
-                  showCategoryHeaders
-                />
-              ) : (
-                // Show flat grid when filtered
-                <ToolGrid
-                  tools={filteredTools}
-                  locale={locale}
-                  localizedToolContent={localizedToolContent}
-                />
-              )
-            ) : selectedCategory === 'favorites' ? (
-              // Empty favorites state
-              <Card className="p-6 sm:p-16 text-center glass-card border-dashed border-2">
-                <div className="max-w-md mx-auto flex flex-col items-center">
-                  <div className="w-20 h-20 bg-amber-100 dark:bg-amber-900/30 rounded-full flex items-center justify-center mb-6">
-                    <Star className="h-10 w-10 text-amber-500" aria-hidden="true" />
-                  </div>
-                  <h3 className="text-xl font-bold text-[hsl(var(--color-foreground))] mb-2">
-                    {t('tools.favorite.empty')}
-                  </h3>
-                  <p className="text-[hsl(var(--color-muted-foreground))] mb-8">
-                    {t('tools.favorite.hint')}
-                  </p>
-                  <Button variant="outline" onClick={() => setSelectedCategory('all')} className="px-8">
-                    {t('toolsPage.allTools')}
-                  </Button>
-                </div>
-              </Card>
-            ) : (
-              // No results
-              <Card className="p-16 text-center glass-card border-dashed border-2">
-                <div className="max-w-md mx-auto flex flex-col items-center">
-                  <div className="w-20 h-20 bg-[hsl(var(--color-muted))] rounded-full flex items-center justify-center mb-6">
-                    <Search className="h-10 w-10 text-[hsl(var(--color-muted-foreground))]" aria-hidden="true" />
-                  </div>
-                  <h3 className="text-xl font-bold text-[hsl(var(--color-foreground))] mb-2">
-                    {t('toolsPage.noToolsFound')}
-                  </h3>
-                  <p className="text-[hsl(var(--color-muted-foreground))] mb-8">
-                    {t('tools.search.noResults', { query: searchQuery })}
-                  </p>
-                  <Button variant="outline" onClick={handleClearFilters} className="px-8">
-                    {t('toolsPage.clearFilters')}
-                  </Button>
-                </div>
-              </Card>
-            )}
-          </div>
-        </section>
+          <select aria-label={t('toolsPage.filters')} value={selectedCategory}
+            onChange={event => setSelectedCategory(event.target.value as CategoryFilter)}
+            className="min-h-12 rounded-xl border border-[hsl(var(--color-border))] bg-[hsl(var(--color-card))] px-3 text-base">
+            {categories.map(({ value, label }) => <option key={value} value={value}>{label}{value === 'favorites' && favoritesLoaded ? ` (${favoritesCount})` : ''}</option>)}
+          </select>
+          {filtered && <Button variant="ghost" onClick={handleClearFilters} className="min-h-12">{t('toolsPage.clearAll')}</Button>}
+        </div>
+        <p aria-live="polite" className="text-sm text-[hsl(var(--color-muted-foreground))]">
+          {selectedCategory === 'favorites'
+            ? `${filteredTools.length} ${t('tools.favorite.title')}`
+            : filtered ? t('toolsPage.showingFiltered', { filtered: filteredTools.length, total: allTools.length })
+              : t('toolsPage.showingAll', { count: allTools.length })}
+        </p>
+        {filteredTools.length > 0 ? (
+          <ToolGrid tools={filteredTools} locale={locale} localizedToolContent={localizedToolContent} showCategoryHeaders={!filtered} />
+        ) : (
+          <section aria-label={t('toolsPage.noToolsFound')} className="rounded-xl border border-dashed border-[hsl(var(--color-border))] p-5 text-center">
+            <h2 className="font-bold">{selectedCategory === 'favorites' ? t('tools.favorite.empty') : t('toolsPage.noToolsFound')}</h2>
+            <p className="my-2 text-sm text-[hsl(var(--color-muted-foreground))]">
+              {selectedCategory === 'favorites' ? t('tools.favorite.hint') : t('workspace.noSearchResults')}
+            </p>
+            <Button variant="outline" onClick={handleClearFilters} className="min-h-12">{t('toolsPage.clearFilters')}</Button>
+          </section>
+        )}
       </main>
-
-      <Footer locale={locale} />
     </div>
   );
 }

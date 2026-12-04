@@ -29,6 +29,7 @@ import {
   Palette,
   Compass,
 } from 'lucide-react';
+import { StudioFilePicker } from './StudioFilePicker';
 import { Button } from '@/components/ui/Button';
 import {
   type StudioToolId,
@@ -63,7 +64,7 @@ export const getToolDefaultOptions = (id: string, isZh: boolean = false): Record
     case 'pdf-lossless-slicer':
       return { pageNumber: 1, sliceX: 0.1, sliceY: 0.1, sliceWidth: 0.8, sliceHeight: 0.8 };
     case 'passport-id-composer':
-      return { watermark: isZh ? '仅供业务办理' : 'For Official Use Only', layout: 'single-page' };
+      return { watermark: isZh ? 'للاستخدام الرسمي فقط' : 'For Official Use Only', layout: 'single-page' };
     case 'pdf-two-column-reflower':
       return { middleGapRatio: 0.5, horizontalReading: false };
     case 'pdf-spine-bookbinder':
@@ -73,7 +74,7 @@ export const getToolDefaultOptions = (id: string, isZh: boolean = false): Record
     case 'pdf-scratchpad-canvas':
       return { padPosition: 'right', padSize: 200, gridType: 'grid' };
     case 'table-of-contents':
-      return { title: isZh ? '目 录' : 'Table of Contents', fontSize: 12, fontFamily: 'helv', addBookmark: true };
+      return { title: isZh ? 'جدول المحتويات' : 'Table of Contents', fontSize: 12, fontFamily: 'helv', addBookmark: true };
     case 'bookmark':
       return { title: '', pageNumber: 1, level: 1 };
     case 'edit-metadata':
@@ -83,7 +84,7 @@ export const getToolDefaultOptions = (id: string, isZh: boolean = false): Record
     case 'background-color':
       return { color: '#fdf6e2', opacity: 0.8, mode: 'replace-white' };
     case 'interactive-toc-generator':
-      return { title: isZh ? '交互式目录' : 'Table of Contents', insertIndex: 1 };
+      return { title: isZh ? 'جدول المحتويات' : 'Table of Contents', insertIndex: 1 };
     case 'bookmarks-auto-generator':
       return { strategy: 'font-size', minFontSize: 14 };
     case 'batch-barcode-injector':
@@ -112,11 +113,11 @@ export const getToolDefaultOptions = (id: string, isZh: boolean = false): Record
     case 'change-permissions':
       return { allowPrinting: true, allowCopying: false, allowModifying: false, allowAnnotating: false, ownerPassword: '' };
     case 'digital-sign-pdf':
-      return { reason: isZh ? '我已仔细审核并签署此文档' : 'I have reviewed and approved this document', location: '', contactInfo: '', enableVisible: true, sigPage: 1 };
+      return { reason: isZh ? 'راجعت هذا المستند ووافقت عليه' : 'I have reviewed and approved this document', location: '', contactInfo: '', enableVisible: true, sigPage: 1 };
     case 'cert-cryptor':
       return { sealPos: 'bottom-right', waxColor: 'red' };
     case 'pdf-signature-anchor-helper':
-      return { pageNumber: 1, anchorX: 0.8, anchorY: 0.8, anchorLabel: isZh ? '签署人请在此处签名' : 'Please Sign Here' };
+      return { pageNumber: 1, anchorX: 0.8, anchorY: 0.8, anchorLabel: isZh ? 'وقّع هنا' : 'Please Sign Here' };
     case 'linearize-pdf':
       return { useObjectStreams: true };
     case 'deskew-pdf':
@@ -131,7 +132,7 @@ export const getToolDefaultOptions = (id: string, isZh: boolean = false): Record
     case 'eink-optimizer':
       return { contrastOffset: 15, dilationAmount: 1 };
     case 'batch-watermark-remover':
-      return { watermarkText: isZh ? '机密' : 'CONFIDENTIAL', removeImages: true };
+      return { watermarkText: isZh ? 'سري' : 'CONFIDENTIAL', removeImages: true };
     case 'dead-link-debugger':
       return { action: 'remove-broken' };
     case 'handwriting-ink-contrast-booster':
@@ -182,23 +183,29 @@ export const getToolDefaultOptions = (id: string, isZh: boolean = false): Record
 interface StudioToolDrawerProps {
   toolId: StudioToolId | null;
   onClose: () => void;
+  onNavigate?: (toolId: string) => void;
+  onCancel?: () => void;
   onApply: (toolId: StudioToolId, options: Record<string, any>) => Promise<void>;
   onExport?: (toolId: StudioToolId, options: Record<string, any>) => Promise<void>;
   isApplying: boolean;
   locale?: string;
   availableDocuments?: Array<{ id: string; name: string; file: File; currentBlob: Blob }>;
   totalPages?: number;
+  progress?: number | null;
 }
 
 export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
   toolId,
   onClose,
+  onNavigate,
+  onCancel,
   onApply,
   onExport,
   isApplying,
   locale = 'en',
   availableDocuments = [],
   totalPages = 1,
+  progress = null,
 }) => {
   const validLocale = (locale as Locale) || 'en';
   const isZh = validLocale === 'ar';
@@ -300,6 +307,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
 
   // 13. Append / Merge files
   const [appendFiles, setAppendFiles] = useState<File[]>([]);
+  const [appendDocIds, setAppendDocIds] = useState<string[]>([]);
 
   // 14. N-Up PDF (Full options: Pages per sheet + Add border + Orientation + Page Size)
   const [nUpPages, setNUpPages] = useState<2 | 4 | 9 | 16>(2);
@@ -331,7 +339,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
   const [rasterizeGrayscale, setRasterizeGrayscale] = useState<boolean>(false);
 
   // 20. OCR PDF (Full options: Language selection + Output Format + Enhance contrast)
-  const [ocrLanguage, setOcrLanguage] = useState<'chi_sim' | 'eng' | 'chi_tra' | 'jpn' | 'kor' | 'fra' | 'deu'>(isZh ? 'chi_sim' : 'eng');
+  const [ocrLanguage, setOcrLanguage] = useState<'ara' | 'ara-eng' | 'chi_sim' | 'eng' | 'chi_tra' | 'jpn' | 'kor' | 'fra' | 'deu'>(isZh ? 'ara-eng' : 'eng');
   const [ocrOutputFormat, setOcrOutputFormat] = useState<'searchable-pdf' | 'text' | 'markdown'>('searchable-pdf');
   const [ocrEnhanceContrast, setOcrEnhanceContrast] = useState<boolean>(true);
 
@@ -356,7 +364,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
   const currentToolConfig = findStudioToolConfig(toolId);
   const localizedContent = getToolContent(validLocale, normId);
 
-  const title = localizedContent?.title || currentToolConfig?.name || (isZh ? '配置选项' : 'Options');
+  const title = localizedContent?.title || currentToolConfig?.name || (isZh ? 'الخيارات' : 'Options');
   const description = localizedContent?.metaDescription || currentToolConfig?.description || '';
   const executionType = getToolExecutionType(normId);
 
@@ -390,6 +398,10 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isApplying) return;
+    if (executionType === 'navigate' && onNavigate) {
+      onNavigate(toolId);
+      return;
+    }
 
     let options: Record<string, any> = {};
 
@@ -501,8 +513,10 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
           },
         };
         break;
-      case 'remove-restrictions':
       case 'decrypt-pdf':
+        options = { password: decryptPassword };
+        break;
+      case 'remove-restrictions':
         options = {
           ownerPassword: decryptPassword,
           userPassword: decryptPassword,
@@ -584,7 +598,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
         break;
       case 'ocr-pdf':
         options = {
-          languages: ocrLanguage === 'chi_sim' ? ['chi_sim', 'eng'] : [ocrLanguage],
+          languages: ocrLanguage === 'ara-eng' ? ['ara', 'eng'] : [ocrLanguage],
           outputFormat: ocrOutputFormat,
           preserveLayout: true,
           enhanceContrast: ocrEnhanceContrast,
@@ -594,7 +608,13 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
       case 'alternate-merge':
       case 'image-to-pdf':
         options = {
-          additionalFiles: appendFiles,
+          additionalFiles: [
+            ...appendFiles,
+            ...appendDocIds.flatMap((id) => {
+              const doc = availableDocuments.find((item) => item.id === id);
+              return doc ? [new File([doc.currentBlob], doc.name, { type: 'application/pdf' })] : [];
+            }),
+          ],
         };
         break;
       case 'pdf-to-image':
@@ -602,7 +622,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
       case 'pdf-to-png':
       case 'pdf-to-webp':
         options = {
-          format: normId === 'pdf-to-png' ? 'png' : normId === 'pdf-to-webp' ? 'webp' : exportImageFormat,
+          format: normId === 'pdf-to-png' ? 'png' : normId === 'pdf-to-jpg' ? 'jpg' : normId === 'pdf-to-webp' ? 'webp' : exportImageFormat,
           quality: exportImageQuality / 100,
           scale: exportDpi === 300 ? 4 : exportDpi === 72 ? 1 : 2,
         };
@@ -735,13 +755,14 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
         </button>
       </div>
 
-      {/* Form Content */}
-      <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 space-y-5 flex flex-col justify-between">
-        <div className="space-y-4">
+      {/* Only the settings scroll; Run and Cancel remain in reach. */}
+      <form onSubmit={handleSubmit} className="min-h-0 flex-1 flex flex-col">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
           <p className="text-xs text-[hsl(var(--color-muted-foreground))] leading-relaxed">
             {description}
           </p>
 
+          {(executionType !== 'navigate' || !onNavigate) && <>
           {/* 1. Rotate Tool Form (Alighed with RotatePDFTool) */}
           {normId === 'rotate-pdf' && (
             <div className="space-y-3.5">
@@ -756,7 +777,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                       : 'text-[hsl(var(--color-muted-foreground))] hover:text-[hsl(var(--color-foreground))]'
                   }`}
                 >
-                  {isZh ? '90° 步进旋转' : 'Preset 90°'}
+                  {isZh ? 'تدوير بمضاعفات 90°' : 'Preset 90°'}
                 </button>
                 <button
                   type="button"
@@ -767,20 +788,20 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                       : 'text-[hsl(var(--color-muted-foreground))] hover:text-[hsl(var(--color-foreground))]'
                   }`}
                 >
-                  {isZh ? '任意微调倾斜' : 'Stepless Angle'}
+                  {isZh ? 'زاوية مخصصة' : 'Stepless Angle'}
                 </button>
               </div>
 
               {rotateMode === 'preset' ? (
                 <div>
                   <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1.5">
-                    {isZh ? '旋转角度' : 'Rotation Angle'}
+                    {isZh ? 'زاوية الدوران' : 'Rotation Angle'}
                   </label>
                   <div className="grid grid-cols-4 gap-1.5">
                     {[
-                      { deg: 90, label: isZh ? '90° 顺时针' : '90° Clockwise' },
-                      { deg: 180, label: isZh ? '180° 倒转' : '180° Flip' },
-                      { deg: 270, label: isZh ? '270° 逆时针' : '270° Counter-cw' },
+                      { deg: 90, label: isZh ? '90° مع عقارب الساعة' : '90° Clockwise' },
+                      { deg: 180, label: isZh ? '180° قلب' : '180° Flip' },
+                      { deg: 270, label: isZh ? '270° عكس عقارب الساعة' : '270° Counter-cw' },
                       { deg: -90, label: '-90°' },
                     ].map((item) => (
                       <button
@@ -801,7 +822,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
               ) : (
                 <div className="space-y-1.5">
                   <div className="flex justify-between text-xs">
-                    <span className="font-semibold text-[hsl(var(--color-foreground))]">{isZh ? '微调角度' : 'Angle'}</span>
+                    <span className="font-semibold text-[hsl(var(--color-foreground))]">{isZh ? 'الزاوية' : 'Angle'}</span>
                     <span className="text-[hsl(var(--color-primary))] font-bold">{steplessAngle > 0 ? `+${steplessAngle}°` : `${steplessAngle}°`}</span>
                   </div>
                   <input
@@ -823,14 +844,14 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
 
               <div>
                 <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1.5">
-                  {isZh ? '应用页面范围' : 'Page Range Scope'}
+                  {isZh ? 'نطاق الصفحات' : 'Page Range Scope'}
                 </label>
                 <div className="grid grid-cols-4 gap-1.5">
                   {[
-                    { key: 'all', label: isZh ? '全部' : 'All' },
-                    { key: 'odd', label: isZh ? '仅奇数' : 'Odd' },
-                    { key: 'even', label: isZh ? '仅偶数' : 'Even' },
-                    { key: 'custom', label: isZh ? '指定页' : 'Custom' },
+                    { key: 'all', label: isZh ? 'الكل' : 'All' },
+                    { key: 'odd', label: isZh ? 'فردية' : 'Odd' },
+                    { key: 'even', label: isZh ? 'زوجية' : 'Even' },
+                    { key: 'custom', label: isZh ? 'مخصص' : 'Custom' },
                   ].map((item) => (
                     <button
                       key={item.key}
@@ -853,7 +874,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                   type="text"
                   value={rotateCustomPages}
                   onChange={(e) => setRotateCustomPages(e.target.value)}
-                  placeholder={isZh ? '如: 1, 3-5, 8' : 'e.g. 1, 3-5, 8'}
+                  placeholder={isZh ? 'مثل 1، 3-5، 8' : 'e.g. 1, 3-5, 8'}
                   className="w-full px-3 py-1.5 text-xs rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-background))] text-[hsl(var(--color-foreground))]"
                 />
               )}
@@ -875,7 +896,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                   }`}
                 >
                   <Type className="w-3.5 h-3.5" />
-                  <span>{isZh ? '文字水印' : 'Text Watermark'}</span>
+                  <span>{isZh ? 'علامة مائية نصية' : 'Text Watermark'}</span>
                 </button>
                 <button
                   type="button"
@@ -887,7 +908,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                   }`}
                 >
                   <ImageIcon className="w-3.5 h-3.5" />
-                  <span>{isZh ? '图片水印' : 'Image Watermark'}</span>
+                  <span>{isZh ? 'علامة مائية بصورة' : 'Image Watermark'}</span>
                 </button>
               </div>
 
@@ -895,7 +916,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                 <>
                   <div>
                     <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                      {isZh ? '水印文字' : 'Watermark Text'}
+                      {isZh ? 'نص العلامة المائية' : 'Watermark Text'}
                     </label>
                     <input
                       type="text"
@@ -909,7 +930,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <div className="flex justify-between text-xs mb-1">
-                        <span className="font-semibold text-[hsl(var(--color-foreground))]">{isZh ? '字体大小' : 'Font Size'}</span>
+                        <span className="font-semibold text-[hsl(var(--color-foreground))]">{isZh ? 'حجم الخط' : 'Font Size'}</span>
                         <span className="text-[hsl(var(--color-primary))] font-bold">{watermarkFontSize} pt</span>
                       </div>
                       <input
@@ -923,7 +944,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                     </div>
                     <div>
                       <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                        {isZh ? '水印颜色' : 'Color'}
+                        {isZh ? 'اللون' : 'Color'}
                       </label>
                       <div className="flex items-center gap-2">
                         <input
@@ -940,22 +961,16 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
               ) : (
                 <div>
                   <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                    {isZh ? '选择水印图片' : 'Select Watermark Image'}
+                    {isZh ? 'اختر صورة العلامة المائية' : 'Select Watermark Image'}
                   </label>
-                  <label className="border-2 border-dashed border-[hsl(var(--color-border))] hover:border-[hsl(var(--color-primary))] rounded-xl p-3 flex flex-col items-center justify-center cursor-pointer transition-colors bg-[hsl(var(--color-muted)/0.2)]">
-                    <ImageIcon className="w-5 h-5 text-[hsl(var(--color-muted-foreground))] mb-1" />
-                    <span className="text-xs font-medium text-[hsl(var(--color-foreground))] truncate max-w-[180px]">
-                      {watermarkImageFile ? watermarkImageFile.name : (isZh ? '上传 PNG / JPG 印章图片' : 'Upload Image')}
+                  <StudioFilePicker accept={['.png', '.jpg', '.jpeg', '.webp']} maxFiles={1} ar={isZh}
+                    onSelected={(files) => setWatermarkImageFile(files[0] ?? null)}
+                    className="w-full border-2 border-dashed rounded-xl p-3 flex flex-col items-center justify-center">
+                    <ImageIcon className="w-5 h-5 mb-1" />
+                    <span className="text-xs font-medium truncate max-w-[180px]">
+                      {watermarkImageFile ? watermarkImageFile.name : (isZh ? 'اختر صورة' : 'Upload Image')}
                     </span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => {
-                        if (e.target.files?.[0]) setWatermarkImageFile(e.target.files[0]);
-                      }}
-                      className="hidden"
-                    />
-                  </label>
+                  </StudioFilePicker>
                 </div>
               )}
 
@@ -963,7 +978,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <div className="flex justify-between text-xs mb-1">
-                    <span className="font-semibold text-[hsl(var(--color-foreground))]">{isZh ? '倾斜旋转' : 'Angle'}</span>
+                    <span className="font-semibold text-[hsl(var(--color-foreground))]">{isZh ? 'الزاوية' : 'Angle'}</span>
                     <span className="text-[hsl(var(--color-primary))] font-bold">{watermarkAngle}°</span>
                   </div>
                   <input
@@ -978,7 +993,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-xs mb-1">
-                    <span className="font-semibold text-[hsl(var(--color-foreground))]">{isZh ? '透明度' : 'Opacity'}</span>
+                    <span className="font-semibold text-[hsl(var(--color-foreground))]">{isZh ? 'الشفافية' : 'Opacity'}</span>
                     <span className="text-[hsl(var(--color-primary))] font-bold">{Math.round(watermarkOpacity * 100)}%</span>
                   </div>
                   <input
@@ -996,16 +1011,16 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
               {/* Position and Tile Repeat */}
               <div>
                 <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1.5">
-                  {isZh ? '位置排布' : 'Position Layout'}
+                  {isZh ? 'موضع العلامة' : 'Position Layout'}
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   {[
-                    { key: 'top-left', label: isZh ? '左上' : 'Top Left' },
-                    { key: 'top-center', label: isZh ? '正上' : 'Top C' },
-                    { key: 'top-right', label: isZh ? '右上' : 'Top Right' },
-                    { key: 'bottom-left', label: isZh ? '左下' : 'Bottom L' },
-                    { key: 'center', label: isZh ? '正中居中' : 'Center' },
-                    { key: 'bottom-right', label: isZh ? '右下' : 'Bottom R' },
+                    { key: 'top-left', label: isZh ? 'أعلى اليسار' : 'Top Left' },
+                    { key: 'top-center', label: isZh ? 'أعلى الوسط' : 'Top C' },
+                    { key: 'top-right', label: isZh ? 'أعلى اليمين' : 'Top Right' },
+                    { key: 'bottom-left', label: isZh ? 'أسفل اليسار' : 'Bottom L' },
+                    { key: 'center', label: isZh ? 'الوسط' : 'Center' },
+                    { key: 'bottom-right', label: isZh ? 'أسفل اليمين' : 'Bottom R' },
                   ].map((pos) => (
                     <button
                       key={pos.key}
@@ -1030,7 +1045,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                   onChange={(e) => setWatermarkTile(e.target.checked)}
                   className="rounded text-[hsl(var(--color-primary))] accent-[hsl(var(--color-primary))]"
                 />
-                <span>{isZh ? '全页面阵列密集平铺 (防盗水印)' : 'Repeat tile across entire page'}</span>
+                <span>{isZh ? 'تكرار العلامة عبر الصفحة' : 'Repeat tile across entire page'}</span>
               </label>
             </div>
           )}
@@ -1040,13 +1055,13 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
             <div className="space-y-3">
               <div>
                 <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                  {isZh ? '压缩预设等级' : 'Compression Preset'}
+                  {isZh ? 'مستوى الضغط' : 'Compression Preset'}
                 </label>
                 <div className="space-y-1.5">
                   {[
-                    { key: 'low', label: isZh ? '轻微压缩 (画质高清，体积稍减)' : 'Low (High Quality)' },
-                    { key: 'medium', label: isZh ? '推荐均衡 (默认通用最佳折衷)' : 'Medium (Balanced Recommended)' },
-                    { key: 'high', label: isZh ? '强力压缩 (极限小体积，邮件快传)' : 'High (Smallest Size)' },
+                    { key: 'low', label: isZh ? 'منخفض (جودة عالية)' : 'Low (High Quality)' },
+                    { key: 'medium', label: isZh ? 'متوسط (توازن الجودة والحجم)' : 'Medium (Balanced Recommended)' },
+                    { key: 'high', label: isZh ? 'مرتفع (أصغر حجم)' : 'High (Smallest Size)' },
                   ].map((item) => (
                     <button
                       key={item.key}
@@ -1073,7 +1088,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                     onChange={(e) => setCompressOptimizeImages(e.target.checked)}
                     className="rounded text-[hsl(var(--color-primary))] accent-[hsl(var(--color-primary))]"
                   />
-                  <span>{isZh ? '图像重采样与质量优化' : 'Optimize & resample images'}</span>
+                  <span>{isZh ? 'تحسين الصور وتغيير دقتها' : 'Optimize & resample images'}</span>
                 </label>
                 <label className="flex items-center gap-2 text-xs text-[hsl(var(--color-foreground))] cursor-pointer">
                   <input
@@ -1082,7 +1097,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                     onChange={(e) => setCompressRemoveMetadata(e.target.checked)}
                     className="rounded text-[hsl(var(--color-primary))] accent-[hsl(var(--color-primary))]"
                   />
-                  <span>{isZh ? '清除冗余元数据与编辑历史' : 'Strip redundant metadata'}</span>
+                  <span>{isZh ? 'إزالة البيانات الوصفية الزائدة' : 'Strip redundant metadata'}</span>
                 </label>
               </div>
             </div>
@@ -1093,16 +1108,16 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
             <div className="space-y-3.5">
               <div>
                 <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1.5">
-                  {isZh ? '页码位置 (6 个方位)' : 'Page Number Position'}
+                  {isZh ? 'موضع رقم الصفحة' : 'Page Number Position'}
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   {[
-                    { key: 'top-left', label: isZh ? '顶部靠左' : 'Top L' },
-                    { key: 'top-center', label: isZh ? '顶部居中' : 'Top C' },
-                    { key: 'top-right', label: isZh ? '顶部靠右' : 'Top R' },
-                    { key: 'bottom-left', label: isZh ? '底部靠左' : 'Bottom L' },
-                    { key: 'bottom-center', label: isZh ? '底部居中' : 'Bottom C' },
-                    { key: 'bottom-right', label: isZh ? '底部靠右' : 'Bottom R' },
+                    { key: 'top-left', label: isZh ? 'أعلى اليسار' : 'Top L' },
+                    { key: 'top-center', label: isZh ? 'أعلى الوسط' : 'Top C' },
+                    { key: 'top-right', label: isZh ? 'أعلى اليمين' : 'Top R' },
+                    { key: 'bottom-left', label: isZh ? 'أسفل اليسار' : 'Bottom L' },
+                    { key: 'bottom-center', label: isZh ? 'أسفل الوسط' : 'Bottom C' },
+                    { key: 'bottom-right', label: isZh ? 'أسفل اليمين' : 'Bottom R' },
                   ].map((pos) => (
                     <button
                       key={pos.key}
@@ -1122,7 +1137,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
 
               <div>
                 <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1.5">
-                  {isZh ? '展示格式' : 'Format Template'}
+                  {isZh ? 'قالب الترقيم' : 'Format Template'}
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   {[
@@ -1149,7 +1164,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                    {isZh ? '起始页码' : 'Start Number'}
+                    {isZh ? 'رقم البداية' : 'Start Number'}
                   </label>
                   <input
                     type="number"
@@ -1161,7 +1176,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                    {isZh ? '字体字号' : 'Font Size'}
+                    {isZh ? 'حجم الخط' : 'Font Size'}
                   </label>
                   <input
                     type="number"
@@ -1182,7 +1197,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                     onChange={(e) => setPageNumberSkipFirst(e.target.checked)}
                     className="rounded text-[hsl(var(--color-primary))] accent-[hsl(var(--color-primary))]"
                   />
-                  <span>{isZh ? '跳过首页（封面不显示页码）' : 'Skip first page (Cover page)'}</span>
+                  <span>{isZh ? 'تخطي صفحة الغلاف' : 'Skip first page (Cover page)'}</span>
                 </label>
               </div>
             </div>
@@ -1192,7 +1207,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
           {normId === 'delete-pages' && (
             <div className="space-y-2.5">
               <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                {isZh ? '需要删除的页码 (逗号或短横线分隔)' : 'Pages to Delete (e.g. 1, 3-5)'}
+                {isZh ? 'الصفحات المراد حذفها (مثل 1، 3-5)' : 'Pages to Delete (e.g. 1, 3-5)'}
               </label>
               <input
                 type="text"
@@ -1203,8 +1218,8 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
               />
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {[
-                  { label: isZh ? '删除第 1 页' : 'Page 1', val: '1' },
-                  { label: isZh ? '删除末页' : 'Last Page', val: '99999' },
+                  { label: isZh ? 'الصفحة الأولى' : 'Page 1', val: '1' },
+                  { label: isZh ? 'الصفحة الأخيرة' : 'Last Page', val: '99999' },
                 ].map((item) => (
                   <button
                     key={item.label}
@@ -1217,7 +1232,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                 ))}
               </div>
               <p className="text-[10px] text-[hsl(var(--color-muted-foreground))]">
-                {isZh ? '支持单页与范围，例如输入 1, 3-5 将删除第 1 页以及第 3 至 5 页' : 'Supports single or ranges, e.g. 1, 3-5'}
+                {isZh ? 'يدعم الصفحات المفردة والنطاقات، مثل 1، 3-5' : 'Supports single or ranges, e.g. 1, 3-5'}
               </p>
             </div>
           )}
@@ -1227,7 +1242,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
             <div className="space-y-2.5">
               <div>
                 <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                  {isZh ? 'نطاق الصفحات المراد استخراجها (如: 1-3, 5, 8)' : 'Pages to Extract (e.g. 1-3, 5)'}
+                  {isZh ? 'نطاق الصفحات المراد استخراجها (مثل 1-3، 5)' : 'Pages to Extract (e.g. 1-3, 5)'}
                 </label>
                 <input
                   type="text"
@@ -1239,10 +1254,10 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {[
-                  { label: isZh ? '前 3 页' : '1-3', val: '1-3' },
-                  { label: isZh ? '仅第 1 页' : 'Page 1', val: '1' },
-                  { label: isZh ? '奇数页' : 'Odd', val: '1, 3, 5, 7, 9' },
-                  { label: isZh ? '偶数页' : 'Even', val: '2, 4, 6, 8, 10' },
+                  { label: isZh ? '1-3' : '1-3', val: '1-3' },
+                  { label: isZh ? 'الصفحة الأولى' : 'Page 1', val: '1' },
+                  { label: isZh ? 'فردية' : 'Odd', val: '1, 3, 5, 7, 9' },
+                  { label: isZh ? 'زوجية' : 'Even', val: '2, 4, 6, 8, 10' },
                 ].map((item) => (
                   <button
                     key={item.label}
@@ -1255,7 +1270,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                 ))}
               </div>
               <p className="text-[11px] text-[hsl(var(--color-muted-foreground))] leading-relaxed">
-                {isZh ? '选中的页面将组合成新的文档，其他未选择页面将被剔除。' : 'Selected pages will be preserved into a new document.'}
+                {isZh ? 'تُحفظ الصفحات المحددة في مستند جديد.' : 'Selected pages will be preserved into a new document.'}
               </p>
             </div>
           )}
@@ -1265,12 +1280,12 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
             <div className="space-y-3">
               <div>
                 <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                  {isZh ? '插入空白页位置' : 'Insert Position'}
+                  {isZh ? 'موضع الإدراج' : 'Insert Position'}
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   {[
-                    { key: 'first', label: isZh ? '文档最开头' : 'At Beginning' },
-                    { key: 'last', label: isZh ? '文档最末尾' : 'At End' },
+                    { key: 'first', label: isZh ? 'في البداية' : 'At Beginning' },
+                    { key: 'last', label: isZh ? 'في النهاية' : 'At End' },
                   ].map((pos) => (
                     <button
                       key={pos.key}
@@ -1289,7 +1304,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
               </div>
               <div>
                 <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                  {isZh ? '插入页数' : 'Number of Pages'}
+                  {isZh ? 'عدد الصفحات' : 'Number of Pages'}
                 </label>
                 <input
                   type="number"
@@ -1307,14 +1322,14 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
           {normId === 'crop-pdf' && (
             <div className="space-y-3">
               <div className="flex justify-between text-xs mb-1">
-                <span className="font-semibold text-[hsl(var(--color-foreground))]">{isZh ? '四周边距裁剪量' : 'Margin Crop'}</span>
+                <span className="font-semibold text-[hsl(var(--color-foreground))]">{isZh ? 'قص الهوامش' : 'Margin Crop'}</span>
                 <span className="text-[hsl(var(--color-primary))] font-bold">{cropMarginTop} pt</span>
               </div>
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { label: isZh ? '轻微 (10pt)' : 'Light (10pt)', val: 10 },
-                  { label: isZh ? '标准 (20pt)' : 'Normal (20pt)', val: 20 },
-                  { label: isZh ? '深度 (40pt)' : 'Deep (40pt)', val: 40 },
+                  { label: isZh ? 'خفيف (10 نقاط)' : 'Light (10pt)', val: 10 },
+                  { label: isZh ? 'متوسط (20 نقطة)' : 'Normal (20pt)', val: 20 },
+                  { label: isZh ? 'عميق (40 نقطة)' : 'Deep (40pt)', val: 40 },
                 ].map((preset) => (
                   <button
                     key={preset.val}
@@ -1359,7 +1374,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                     onChange={(e) => setCropApplyToAll(e.target.checked)}
                     className="rounded text-[hsl(var(--color-primary))] accent-[hsl(var(--color-primary))]"
                   />
-                  <span>{isZh ? '将裁剪应用至文档所有页面' : 'Apply crop to all pages in document'}</span>
+                  <span>{isZh ? 'قص كل صفحات المستند' : 'Apply crop to all pages in document'}</span>
                 </label>
               </div>
             </div>
@@ -1370,7 +1385,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
             <div className="space-y-3">
               <div>
                 <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                  {isZh ? '打开口令 (用户密码)' : 'User Password'}
+                  {isZh ? 'كلمة مرور المستخدم' : 'User Password'}
                 </label>
                 <input
                   type="password"
@@ -1383,7 +1398,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
 
               <div>
                 <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                  {isZh ? '权限口令 (所有者密码，可选)' : 'Owner Password (Optional)'}
+                  {isZh ? 'كلمة مرور المالك (اختيارية)' : 'Owner Password (Optional)'}
                 </label>
                 <input
                   type="password"
@@ -1402,7 +1417,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                     onChange={(e) => setAllowPrinting(e.target.checked)}
                     className="rounded text-[hsl(var(--color-primary))] accent-[hsl(var(--color-primary))]"
                   />
-                  <span>{isZh ? '允许打印文档' : 'Allow Printing'}</span>
+                  <span>{isZh ? 'السماح بالطباعة' : 'Allow Printing'}</span>
                 </label>
                 <label className="flex items-center gap-2 text-xs text-[hsl(var(--color-foreground))] cursor-pointer">
                   <input
@@ -1411,7 +1426,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                     onChange={(e) => setAllowCopying(e.target.checked)}
                     className="rounded text-[hsl(var(--color-primary))] accent-[hsl(var(--color-primary))]"
                   />
-                  <span>{isZh ? '允许复制文字与图像' : 'Allow Copying Content'}</span>
+                  <span>{isZh ? 'السماح بنسخ المحتوى' : 'Allow Copying Content'}</span>
                 </label>
                 <label className="flex items-center gap-2 text-xs text-[hsl(var(--color-foreground))] cursor-pointer">
                   <input
@@ -1420,7 +1435,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                     onChange={(e) => setAllowAnnotating(e.target.checked)}
                     className="rounded text-[hsl(var(--color-primary))] accent-[hsl(var(--color-primary))]"
                   />
-                  <span>{isZh ? '允许添加与修改注释' : 'Allow Annotating'}</span>
+                  <span>{isZh ? 'السماح بالتعليقات' : 'Allow Annotating'}</span>
                 </label>
                 <label className="flex items-center gap-2 text-xs text-[hsl(var(--color-foreground))] cursor-pointer">
                   <input
@@ -1429,7 +1444,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                     onChange={(e) => setAllowFillingForms(e.target.checked)}
                     className="rounded text-[hsl(var(--color-primary))] accent-[hsl(var(--color-primary))]"
                   />
-                  <span>{isZh ? '允许填写表单字段' : 'Allow Form Filling'}</span>
+                  <span>{isZh ? 'السماح بتعبئة النماذج' : 'Allow Form Filling'}</span>
                 </label>
               </div>
             </div>
@@ -1447,7 +1462,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                     type={showDecryptPassword ? 'text' : 'password'}
                     value={decryptPassword}
                     onChange={(e) => setDecryptPassword(e.target.value)}
-                    placeholder={isZh ? 'أدخل كلمة المرور إن وجدت（无密码请留空）' : 'Enter password if protected'}
+                    placeholder={isZh ? 'أدخل كلمة المرور إن وجدت' : 'Enter password if protected'}
                     className="w-full px-3 py-2 pr-9 text-xs rounded-xl border border-[hsl(var(--color-border))] bg-[hsl(var(--color-background))] text-[hsl(var(--color-foreground))] focus:outline-none focus:ring-2 focus:ring-[hsl(var(--color-primary))]"
                   />
                   <button
@@ -1462,11 +1477,11 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
               <div className="p-3 rounded-xl bg-[hsl(var(--color-muted)/0.3)] border border-[hsl(var(--color-border))] space-y-1">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-[hsl(var(--color-foreground))]">
                   <Unlock className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>{isZh ? '解锁说明' : 'Unlock Note'}</span>
+                  <span>{isZh ? 'إزالة القيود' : 'Unlock Note'}</span>
                 </div>
                 <p className="text-[11px] text-[hsl(var(--color-muted-foreground))] leading-relaxed">
                   {isZh
-                    ? '用于解除禁止打印、禁止复制、禁止修改等权限限制。若文档仅限制权限，直接点击解密即可；若文档需密码才能打开，请输入对应密码。'
+                    ? 'تحتاج إلى كلمة المرور الأصلية إذا كان المستند محميًا عند الفتح.'
                     : 'Removes printing, editing, and copying restrictions. Enter user password if document requires open authorization.'}
                 </p>
               </div>
@@ -1478,56 +1493,56 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
             <div className="space-y-3">
               <div>
                 <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                  {isZh ? '页眉内容 (左 / 中 / 右)' : 'Header Text (L / C / R)'}
+                  {isZh ? 'نص الرأس (يسار / وسط / يمين)' : 'Header Text (L / C / R)'}
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   <input
                     type="text"
                     value={headerLeft}
                     onChange={(e) => setHeaderLeft(e.target.value)}
-                    placeholder={isZh ? '页眉左' : 'Left'}
+                    placeholder={isZh ? 'يسار' : 'Left'}
                     className="w-full px-2 py-1.5 text-xs rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-background))] text-[hsl(var(--color-foreground))]"
                   />
                   <input
                     type="text"
                     value={headerCenter}
                     onChange={(e) => setHeaderCenter(e.target.value)}
-                    placeholder={isZh ? '页眉中' : 'Center'}
+                    placeholder={isZh ? 'وسط' : 'Center'}
                     className="w-full px-2 py-1.5 text-xs rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-background))] text-[hsl(var(--color-foreground))]"
                   />
                   <input
                     type="text"
                     value={headerRight}
                     onChange={(e) => setHeaderRight(e.target.value)}
-                    placeholder={isZh ? '页眉右' : 'Right'}
+                    placeholder={isZh ? 'يمين' : 'Right'}
                     className="w-full px-2 py-1.5 text-xs rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-background))] text-[hsl(var(--color-foreground))]"
                   />
                 </div>
               </div>
               <div>
                 <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                  {isZh ? '页脚内容 (左 / 中 / 右)' : 'Footer Text (L / C / R)'}
+                  {isZh ? 'نص التذييل (يسار / وسط / يمين)' : 'Footer Text (L / C / R)'}
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   <input
                     type="text"
                     value={footerLeft}
                     onChange={(e) => setFooterLeft(e.target.value)}
-                    placeholder={isZh ? '页脚左' : 'Left'}
+                    placeholder={isZh ? 'يسار' : 'Left'}
                     className="w-full px-2 py-1.5 text-xs rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-background))] text-[hsl(var(--color-foreground))]"
                   />
                   <input
                     type="text"
                     value={footerCenter}
                     onChange={(e) => setFooterCenter(e.target.value)}
-                    placeholder={isZh ? '页脚中' : 'Center'}
+                    placeholder={isZh ? 'وسط' : 'Center'}
                     className="w-full px-2 py-1.5 text-xs rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-background))] text-[hsl(var(--color-foreground))]"
                   />
                   <input
                     type="text"
                     value={footerRight}
                     onChange={(e) => setFooterRight(e.target.value)}
-                    placeholder={isZh ? '页脚右' : 'Right'}
+                    placeholder={isZh ? 'يمين' : 'Right'}
                     className="w-full px-2 py-1.5 text-xs rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-background))] text-[hsl(var(--color-foreground))]"
                   />
                 </div>
@@ -1540,10 +1555,10 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                     onChange={(e) => setHfSkipFirstPage(e.target.checked)}
                     className="rounded text-[hsl(var(--color-primary))] accent-[hsl(var(--color-primary))]"
                   />
-                  <span>{isZh ? '首页跳过' : 'Skip cover page'}</span>
+                  <span>{isZh ? 'تخطي الغلاف' : 'Skip cover page'}</span>
                 </label>
                 <div className="flex items-center gap-1.5 text-xs">
-                  <span className="text-[hsl(var(--color-muted-foreground))]">{isZh ? '字号:' : 'Size:'}</span>
+                  <span className="text-[hsl(var(--color-muted-foreground))]">{isZh ? 'الحجم:' : 'Size:'}</span>
                   <input
                     type="number"
                     min="8"
@@ -1562,7 +1577,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
             <div className="space-y-3">
               <div>
                 <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-2">
-                  {isZh ? '选择预设印章' : 'Select Preset Stamp'}
+                  {isZh ? 'اختر ختمًا' : 'Select Preset Stamp'}
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   {['CONFIDENTIAL', 'APPROVED', 'DRAFT', 'URGENT', 'FINAL', 'VOID'].map((stamp) => (
@@ -1583,13 +1598,13 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
               </div>
               <div>
                 <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                  {isZh ? '盖印位置' : 'Position'}
+                  {isZh ? 'الموضع' : 'Position'}
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   {[
-                    { key: 'center', label: isZh ? '居中' : 'Center' },
-                    { key: 'top-right', label: isZh ? '右上角' : 'Top Right' },
-                    { key: 'bottom-right', label: isZh ? '右下角' : 'Bottom Right' },
+                    { key: 'center', label: isZh ? 'الوسط' : 'Center' },
+                    { key: 'top-right', label: isZh ? 'أعلى اليمين' : 'Top Right' },
+                    { key: 'bottom-right', label: isZh ? 'أسفل اليمين' : 'Bottom Right' },
                   ].map((item) => (
                     <button
                       key={item.key}
@@ -1641,21 +1656,21 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                    {isZh ? '拼版方向' : 'Orientation'}
+                    {isZh ? 'الاتجاه' : 'Orientation'}
                   </label>
                   <select
                     value={nUpOrientation}
                     onChange={(e) => setNUpOrientation(e.target.value as any)}
                     className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-background))]"
                   >
-                    <option value="auto">{isZh ? '自适应' : 'Auto'}</option>
-                    <option value="portrait">{isZh ? '纵向' : 'Portrait'}</option>
-                    <option value="landscape">{isZh ? '横向' : 'Landscape'}</option>
+                    <option value="auto">{isZh ? 'تلقائي' : 'Auto'}</option>
+                    <option value="portrait">{isZh ? 'عمودي' : 'Portrait'}</option>
+                    <option value="landscape">{isZh ? 'أفقي' : 'Landscape'}</option>
                   </select>
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                    {isZh ? '输出纸张' : 'Sheet Size'}
+                    {isZh ? 'حجم الورق' : 'Sheet Size'}
                   </label>
                   <select
                     value={nUpPageSize}
@@ -1675,7 +1690,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                   onChange={(e) => setNUpBorder(e.target.checked)}
                   className="rounded text-[hsl(var(--color-primary))] accent-[hsl(var(--color-primary))]"
                 />
-                <span>{isZh ? '为每页添加细线分割边框' : 'Add separator border around pages'}</span>
+                <span>{isZh ? 'إضافة إطار فاصل بين الصفحات' : 'Add separator border around pages'}</span>
               </label>
             </div>
           )}
@@ -1685,14 +1700,14 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
             <div className="space-y-3">
               <div>
                 <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1.5">
-                  {isZh ? '海报分割网格' : 'Poster Tiling Grid'}
+                  {isZh ? 'شبكة تقسيم الملصق' : 'Poster Tiling Grid'}
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   {[
-                    { key: '2x2', label: isZh ? '2×2 (4 页拼接)' : '2×2 (4 Sheets)' },
-                    { key: '3x3', label: isZh ? '3×3 (9 页巨幅)' : '3×3 (9 Sheets)' },
-                    { key: '2x1', label: isZh ? '2×1 (横向二折)' : '2×1 (Horizontal)' },
-                    { key: '1x2', label: isZh ? '1×2 (纵向二折)' : '1×2 (Vertical)' },
+                    { key: '2x2', label: isZh ? '2×2 (4 أوراق)' : '2×2 (4 Sheets)' },
+                    { key: '3x3', label: isZh ? '3×3 (9 أوراق)' : '3×3 (9 Sheets)' },
+                    { key: '2x1', label: isZh ? '2×1 (أفقي)' : '2×1 (Horizontal)' },
+                    { key: '1x2', label: isZh ? '1×2 (عمودي)' : '1×2 (Vertical)' },
                   ].map((grid) => (
                     <button
                       key={grid.key}
@@ -1711,13 +1726,13 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
               </div>
               <div>
                 <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                  {isZh ? '粘合重叠边距' : 'Tile Overlap Margin'}
+                  {isZh ? 'هامش التداخل' : 'Tile Overlap Margin'}
                 </label>
                 <div className="grid grid-cols-3 gap-2">
                   {[
-                    { label: isZh ? '无重叠' : '0 pt', val: 0 },
-                    { label: isZh ? '标准 (15pt)' : '15 pt', val: 15 },
-                    { label: isZh ? '宽边 (30pt)' : '30 pt', val: 30 },
+                    { label: isZh ? '0 نقطة' : '0 pt', val: 0 },
+                    { label: isZh ? '15 نقطة' : '15 pt', val: 15 },
+                    { label: isZh ? '30 نقطة' : '30 pt', val: 30 },
                   ].map((item) => (
                     <button
                       key={item.val}
@@ -1742,7 +1757,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
             <div className="space-y-3">
               <div>
                 <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1.5">
-                  {isZh ? '目标标准纸张规格' : 'Target Page Size'}
+                  {isZh ? 'حجم الصفحة المطلوب' : 'Target Page Size'}
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   {[
@@ -1768,13 +1783,13 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
               </div>
               <div>
                 <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                  {isZh ? '内容排版适应模式' : 'Content Scaling Mode'}
+                  {isZh ? 'طريقة تغيير حجم المحتوى' : 'Content Scaling Mode'}
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   {[
-                    { key: 'fit', label: isZh ? '等比居中' : 'Fit' },
-                    { key: 'fill', label: isZh ? '填满页面' : 'Fill' },
-                    { key: 'stretch', label: isZh ? '拉伸全屏' : 'Stretch' },
+                    { key: 'fit', label: isZh ? 'ملاءمة' : 'Fit' },
+                    { key: 'fill', label: isZh ? 'ملء' : 'Fill' },
+                    { key: 'stretch', label: isZh ? 'تمديد' : 'Stretch' },
                   ].map((m) => (
                     <button
                       key={m.key}
@@ -1799,7 +1814,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
             <div className="space-y-3">
               <div>
                 <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1.5">
-                  {isZh ? '编号样式' : 'Numbering Style'}
+                  {isZh ? 'نمط الترقيم' : 'Numbering Style'}
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   {[
@@ -1827,7 +1842,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                    {isZh ? '前缀 (如: Page-)' : 'Prefix'}
+                    {isZh ? 'بادئة' : 'Prefix'}
                   </label>
                   <input
                     type="text"
@@ -1839,7 +1854,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                    {isZh ? '起始编号' : 'Start Value'}
+                    {isZh ? 'قيمة البداية' : 'Start Value'}
                   </label>
                   <input
                     type="number"
@@ -1857,14 +1872,14 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
           {normId === 'timestamp-pdf' && (
             <div className="space-y-3">
               <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                {isZh ? '选择权威 TSA 时间戳服务器' : 'TSA Authority Server'}
+                {isZh ? 'خادم سلطة الطوابع الزمنية' : 'TSA Authority Server'}
               </label>
               <div className="space-y-1.5">
                 {[
-                  { id: 'MeSign', desc: isZh ? 'MeSign TSA (推荐，秒级高速)' : 'MeSign (Fastest)' },
-                  { id: 'DigiCert', desc: isZh ? 'DigiCert TSA (全球公信顶级)' : 'DigiCert (Global)' },
-                  { id: 'Sectigo', desc: isZh ? 'Sectigo TSA (国际公信合规)' : 'Sectigo (Standard)' },
-                  { id: 'FreeTSA', desc: isZh ? 'FreeTSA.org (开放免许可)' : 'FreeTSA.org' },
+                  { id: 'MeSign', desc: isZh ? 'MeSign' : 'MeSign (Fastest)' },
+                  { id: 'DigiCert', desc: isZh ? 'DigiCert' : 'DigiCert (Global)' },
+                  { id: 'Sectigo', desc: isZh ? 'Sectigo' : 'Sectigo (Standard)' },
+                  { id: 'FreeTSA', desc: isZh ? 'FreeTSA.org' : 'FreeTSA.org' },
                 ].map((item) => (
                   <button
                     key={item.id}
@@ -1887,13 +1902,13 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
           {normId === 'rasterize-pdf' && (
             <div className="space-y-3">
               <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                {isZh ? '输出分辨率 (DPI 清晰度)' : 'Output DPI'}
+                {isZh ? 'دقة الإخراج' : 'Output DPI'}
               </label>
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { dpi: 96, label: isZh ? '96 (极小体积)' : '96 DPI' },
-                  { dpi: 150, label: isZh ? '150 (推荐标准)' : '150 DPI' },
-                  { dpi: 300, label: isZh ? '300 (高清印刷)' : '300 DPI' },
+                  { dpi: 96, label: isZh ? '96 DPI' : '96 DPI' },
+                  { dpi: 150, label: isZh ? '150 DPI' : '150 DPI' },
+                  { dpi: 300, label: isZh ? '300 DPI' : '300 DPI' },
                 ].map((item) => (
                   <button
                     key={item.dpi}
@@ -1916,7 +1931,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                   onChange={(e) => setRasterizeGrayscale(e.target.checked)}
                   className="rounded text-[hsl(var(--color-primary))] accent-[hsl(var(--color-primary))]"
                 />
-                <span>{isZh ? '同时转为黑白灰度图像' : 'Convert to grayscale raster'}</span>
+                <span>{isZh ? 'تحويل الصورة إلى تدرج رمادي' : 'Convert to grayscale raster'}</span>
               </label>
             </div>
           )}
@@ -1955,24 +1970,21 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
           {executionType === 'append' && (
             <div className="space-y-3">
               <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block">
-                {isZh ? '选择要并入的文件' : 'Select Files to Append'}
+                {isZh ? 'اختر ملفات لإضافتها' : 'Select Files to Append'}
               </label>
-              <label className="border-2 border-dashed border-[hsl(var(--color-border))] hover:border-[hsl(var(--color-primary))] rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer transition-colors bg-[hsl(var(--color-muted)/0.3)]">
-                <Upload className="w-5 h-5 text-[hsl(var(--color-muted-foreground))] mb-1" />
-                <span className="text-xs font-medium text-[hsl(var(--color-foreground))]">
-                  {isZh ? '点击或拖拽添加外部文件' : 'Click or drop files'}
-                </span>
-                <input
-                  type="file"
-                  multiple
-                  onChange={(e) => {
-                    if (e.target.files) {
-                      setAppendFiles(Array.from(e.target.files));
-                    }
-                  }}
-                  className="hidden"
-                />
-              </label>
+              <StudioFilePicker accept={['.pdf']} maxFiles={31} ar={isZh}
+                onSelected={setAppendFiles}
+                className="w-full border-2 border-dashed rounded-xl p-4 flex flex-col items-center justify-center">
+                <Upload className="w-5 h-5 mb-1" />
+                <span className="text-xs font-medium">{isZh ? 'اضغط لاختيار ملفات PDF' : 'Choose PDF files'}</span>
+              </StudioFilePicker>
+              {appendFiles.length > 0 && <ul className="max-h-24 overflow-y-auto text-xs">{appendFiles.map((file, index) =>
+                <li key={index} className="flex items-center justify-between gap-2">
+                  <bdi className="truncate">{file.name}</bdi>
+                  <button type="button" aria-label={isZh ? 'إزالة الملف' : 'Remove file'} className="p-1"
+                    onClick={() => setAppendFiles((files) => files.filter((_, n) => n !== index))}><X size={12} /></button>
+                </li>)}</ul>}
+
               {/* Quick Add from Open Studio Documents */}
               {availableDocuments && availableDocuments.length > 0 && (
                 <div className="space-y-1.5 pt-1 border-t border-[hsl(var(--color-border)/0.6)]">
@@ -1981,20 +1993,13 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                   </span>
                   <div className="flex flex-wrap gap-1.5">
                     {availableDocuments.map((doc) => {
-                      const isAdded = appendFiles.some((f) => f.name === doc.name);
+                      const isAdded = appendDocIds.includes(doc.id);
                       return (
                         <button
                           key={doc.id}
                           type="button"
                           onClick={() => {
-                            if (isAdded) {
-                              setAppendFiles((prev) => prev.filter((f) => f.name !== doc.name));
-                            } else {
-                              const appendFile = new File([doc.currentBlob], doc.name, {
-                                type: 'application/pdf',
-                              });
-                              setAppendFiles((prev) => [...prev, appendFile]);
-                            }
+                            setAppendDocIds((ids) => isAdded ? ids.filter((id) => id !== doc.id) : [...ids, doc.id]);
                           }}
                           className={`text-[11px] px-2.5 py-1 rounded-lg border transition-all flex items-center gap-1.5 ${
                             isAdded
@@ -2027,9 +2032,9 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
               {/* Image Export Tool Options */}
               {['pdf-to-image', 'pdf-to-jpg', 'pdf-to-png', 'pdf-to-webp'].includes(normId) && (
                 <div className="space-y-3 p-3 rounded-xl bg-[hsl(var(--color-muted)/0.3)] border border-[hsl(var(--color-border))]">
-                  <div>
+                  {normId === 'pdf-to-image' && <div>
                     <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                      {isZh ? '导出图片格式' : 'Image Format'}
+                      {isZh ? 'صيغة الصورة' : 'Image Format'}
                     </label>
                     <div className="grid grid-cols-3 gap-1.5">
                       {[
@@ -2051,16 +2056,16 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                         </button>
                       ))}
                     </div>
-                  </div>
+                  </div>}
                   <div>
                     <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                      {isZh ? '渲染分辨率 (DPI)' : 'Rendering DPI'}
+                      {isZh ? 'دقة العرض' : 'Rendering DPI'}
                     </label>
                     <div className="grid grid-cols-3 gap-1.5">
                       {[
-                        { dpi: 72, label: isZh ? '72 (屏幕)' : '72 (Screen)' },
-                        { dpi: 150, label: isZh ? '150 (标准)' : '150 (Standard)' },
-                        { dpi: 300, label: isZh ? '300 (高清)' : '300 (High-res)' },
+                        { dpi: 72, label: isZh ? '72 (للشاشة)' : '72 (Screen)' },
+                        { dpi: 150, label: isZh ? '150 (قياسي)' : '150 (Standard)' },
+                        { dpi: 300, label: isZh ? '300 (عالية الدقة)' : '300 (High-res)' },
                       ].map((item) => (
                         <button
                           key={item.dpi}
@@ -2079,7 +2084,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-xs mb-1">
-                      <span className="font-semibold text-[hsl(var(--color-foreground))]">{isZh ? '压缩质量' : 'Quality'}</span>
+                      <span className="font-semibold text-[hsl(var(--color-foreground))]">{isZh ? 'الجودة' : 'Quality'}</span>
                       <span className="text-[hsl(var(--color-primary))] font-bold">{exportImageQuality}%</span>
                     </div>
                     <input
@@ -2100,14 +2105,16 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                 <div className="space-y-3 p-3 rounded-xl bg-[hsl(var(--color-muted)/0.3)] border border-[hsl(var(--color-border))]">
                   <div>
                     <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                      {isZh ? 'OCR 识别语言' : 'OCR Language'}
+                      {isZh ? 'لغة التعرّف على النص' : 'OCR Language'}
                     </label>
                     <div className="space-y-1">
                       {[
-                        { key: 'chi_sim', label: isZh ? '简体中文 + 英文 (推荐)' : 'Simplified Chinese + English' },
-                        { key: 'eng', label: isZh ? '仅英文 (English)' : 'English Only' },
-                        { key: 'chi_tra', label: isZh ? '繁体中文 + 英文' : 'Traditional Chinese' },
-                        { key: 'jpn', label: isZh ? '日文 + 英文' : 'Japanese' },
+                        { key: 'ara-eng', label: isZh ? 'العربية والإنجليزية' : 'Arabic and English' },
+                        { key: 'ara', label: isZh ? 'العربية فقط' : 'Arabic only' },
+                        { key: 'chi_sim', label: isZh ? 'الصينية المبسطة' : 'Simplified Chinese' },
+                        { key: 'eng', label: isZh ? 'الإنجليزية فقط' : 'English Only' },
+                        { key: 'chi_tra', label: isZh ? 'الصينية التقليدية' : 'Traditional Chinese' },
+                        { key: 'jpn', label: isZh ? 'اليابانية' : 'Japanese' },
                       ].map((item) => (
                         <button
                           key={item.key}
@@ -2126,12 +2133,12 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
                   </div>
                   <div>
                     <label className="text-xs font-semibold text-[hsl(var(--color-foreground))] block mb-1">
-                      {isZh ? '输出成果类型' : 'Output Type'}
+                      {isZh ? 'صيغة النتيجة' : 'Output Type'}
                     </label>
                     <div className="grid grid-cols-2 gap-2">
                       {[
-                        { key: 'searchable-pdf', label: isZh ? '双层可搜索 PDF' : 'Searchable PDF' },
-                        { key: 'text', label: isZh ? '提取为 TXT 文本' : 'Text (.txt)' },
+                        { key: 'searchable-pdf', label: isZh ? 'PDF قابل للبحث' : 'Searchable PDF' },
+                        { key: 'text', label: isZh ? 'نص (.txt)' : 'Text (.txt)' },
                       ].map((out) => (
                         <button
                           key={out.key}
@@ -2163,11 +2170,11 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
               {/* General Export Notice */}
               <div className="p-3 rounded-xl bg-[hsl(var(--color-muted)/0.3)] border border-[hsl(var(--color-border))] space-y-1">
                 <span className="text-xs font-semibold text-[hsl(var(--color-foreground))] block">
-                  {isZh ? '导出提示' : 'Export Notice'}
+                  {isZh ? 'حول التصدير' : 'Export Notice'}
                 </span>
                 <p className="text-[11px] text-[hsl(var(--color-muted-foreground))] leading-relaxed">
                   {isZh
-                    ? '处理完成后将自动触发文件下载。当前主文档将保持在工作台中打开，可继续编辑。'
+                    ? 'يُحفظ الناتج دون تغيير المستند المفتوح.'
                     : 'Converted output will download directly. Your main PDF remains open for further editing.'}
                 </p>
               </div>
@@ -2180,26 +2187,28 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
               <div className="p-3.5 rounded-2xl bg-[hsl(var(--color-muted)/0.4)] border border-[hsl(var(--color-border))] space-y-2">
                 <div className="flex items-center gap-2 text-xs font-bold text-[hsl(var(--color-foreground))]">
                   <Check className="w-4 h-4 text-emerald-500" />
-                  <span>{isZh ? '一键即刻处理' : 'Instant In-Place Action'}</span>
+                  <span>{isZh ? 'إجراء مباشر' : 'Instant In-Place Action'}</span>
                 </div>
                 <p className="text-[11px] text-[hsl(var(--color-muted-foreground))] leading-relaxed">
                   {isZh
-                    ? '该操作属于确定性批处理（如页面倒序、删除纯空白页、转为标准灰度等），无需繁琐参数，点击下方按钮将在纯内存中直接执行并实时刷新预览。若需还原可随时按 Ctrl+Z 撤销。'
+                    ? 'لا يحتاج هذا الإجراء إلى خيارات إضافية.'
                     : 'This action is deterministic (e.g. reversing page sequence, stripping blank pages). No extra parameters needed.'}
                 </p>
               </div>
             )}
+
+          </>}
 
           {/* 22. Navigate to Standalone Editor */}
           {executionType === 'navigate' && (
             <div className="p-3.5 rounded-2xl bg-[hsl(var(--color-muted)/0.4)] border border-[hsl(var(--color-border))] space-y-2">
               <div className="flex items-center gap-2 text-xs font-bold text-[hsl(var(--color-foreground))]">
                 <ExternalLink className="w-4 h-4 text-[hsl(var(--color-primary))]" />
-                <span>{isZh ? '大画布专属交互工具' : 'Full Canvas Tool'}</span>
+                <span>{isZh ? 'العرض المخصص للأداة' : 'Full Canvas Tool'}</span>
               </div>
               <p className="text-[11px] text-[hsl(var(--color-muted-foreground))] leading-relaxed">
                 {isZh
-                  ? '该工具包含复杂的拖拽网格、矢量画板或多文档对照排版，建议点击下方按钮在专属大视图中操作。'
+                  ? 'افتح الأداة المخصصة لإكمال هذه العملية. ستبقى المستندات المفتوحة في الاستوديو حتى تعود إليه.'
                   : 'This tool features a rich interactive canvas. We recommend opening the full-screen view.'}
               </p>
             </div>
@@ -2207,13 +2216,13 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
         </div>
 
         {/* Drawer Actions */}
-        <div className="pt-4 border-t border-[hsl(var(--color-border))] flex items-center gap-2 flex-shrink-0">
+        <div className="p-3 border-t border-[hsl(var(--color-border))] flex items-center gap-2 flex-shrink-0 bg-[hsl(var(--color-card))]">
           <Button
             type="button"
             variant="outline"
             size="sm"
-            onClick={onClose}
-            disabled={isApplying}
+            onClick={isApplying && onCancel ? onCancel : onClose}
+            disabled={isApplying && !onCancel}
             className="flex-1 text-xs"
           >
             {isZh ? 'إلغاء' : 'Cancel'}
@@ -2228,7 +2237,7 @@ export const StudioToolDrawer: React.FC<StudioToolDrawerProps> = ({
             {isApplying ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
-                <span>{isZh ? 'جارٍ المعالجة...' : 'Processing...'}</span>
+                <span>{isZh ? 'جارٍ المعالجة...' : 'Processing...'}{progress !== null ? ` ${progress}%` : ''}</span>
               </>
             ) : executionType === 'export' ? (
               <>

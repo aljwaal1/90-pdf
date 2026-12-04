@@ -11,16 +11,17 @@ import {
   snoozeUpdateInSession,
   ignoreVersion,
 } from '@/lib/updater';
-import { isTauri } from '@/lib/tauri-bridge';
+import { isAndroidTauri, isTauri } from '@/lib/tauri-bridge';
 import { UpdateCheckResult } from '@/types/updater';
 import { UpdateModal } from './UpdateModal';
 import { UpdateNotificationToast } from './UpdateNotificationToast';
 
 export interface UpdateCheckButtonProps {
   className?: string;
+  manualOnly?: boolean;
 }
 
-export const UpdateCheckButton: React.FC<UpdateCheckButtonProps> = ({ className = '' }) => {
+export const UpdateCheckButton: React.FC<UpdateCheckButtonProps> = ({ className = '', manualOnly = false }) => {
   const t = useTranslations('common');
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -52,6 +53,7 @@ export const UpdateCheckButton: React.FC<UpdateCheckButtonProps> = ({ className 
 
   // Background auto-check on mount
   useEffect(() => {
+    if (manualOnly || isAndroidTauri()) return;
     let isMounted = true;
 
     const performBackgroundCheck = async () => {
@@ -83,7 +85,7 @@ export const UpdateCheckButton: React.FC<UpdateCheckButtonProps> = ({ className 
       isMounted = false;
       clearTimeout(timer);
     };
-  }, []);
+  }, [manualOnly]);
 
   const handleManualCheck = useCallback(async () => {
     setShowToast(false);
@@ -138,18 +140,19 @@ export const UpdateCheckButton: React.FC<UpdateCheckButtonProps> = ({ className 
         >
           <Sparkles className="h-3.5 w-3.5 text-amber-500 animate-pulse shrink-0" />
           <span className="hidden sm:inline font-sans">{getMsg('newVersionBadge', '新版本')}</span>
-          <span className="font-mono text-[11px] font-bold">{result?.latestVersion}</span>
+          <bdi className="truncate font-mono text-[11px] font-bold">{result?.latestVersion?.replace(/^(android-[a-f0-9]{8})[a-f0-9]+$/i, '$1…')}</bdi>
           <ArrowUpCircle className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 ml-0.5" />
         </button>
       ) : (
         <button
           type="button"
           onClick={handleManualCheck}
-          className={`relative flex items-center justify-center h-9 w-9 rounded-lg text-[hsl(var(--color-muted-foreground))] hover:text-[hsl(var(--color-foreground))] hover:bg-[hsl(var(--color-muted))/0.5] transition-all ${className}`}
+          className={`relative flex items-center justify-center gap-2 rounded-lg ${manualOnly ? 'min-h-11 px-2 text-sm font-semibold' : 'size-11'} text-[hsl(var(--color-muted-foreground))] hover:text-[hsl(var(--color-foreground))] hover:bg-[hsl(var(--color-muted))/0.5] transition-all ${className}`}
           aria-label={checkBtnLabel}
           title={checkBtnLabel}
         >
           <ArrowUpCircle className="h-5 w-5" aria-hidden="true" />
+          {manualOnly && <span>{checkBtnLabel}</span>}
         </button>
       )}
 

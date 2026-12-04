@@ -1,35 +1,53 @@
 name: Publish signed APK direct download
 on:
-  workflow_dispatch:
-  push:
+  workflow_run:
+    workflows: ['Android APK (ARM64 release)']
+    types: [completed]
     branches: [main]
-    paths:
-      - .github/workflows/publish-apk.yml
 permissions:
   contents: write
   actions: read
 jobs:
   publish:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
+    concurrency:
+      group: publish-90-pdf-android
+      cancel-in-progress: false
     steps:
-      - name: Download verified signed APK from successful build
+      - name: Verify, then expose the same signed APK as a direct download
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          SOURCE: ${{ github.event.workflow_run.head_sha }}
+          REPO: ${{ github.repository }}
+        shell: bash
         run: |
           set -euo pipefail
-          gh run download 38321723322 -R "${{ github.repository }}" -n 90-pdf-android-test-signed -D apk
-          test -s apk/90-pdf-arm64-test-signed.apk
-          unzip -t apk/90-pdf-arm64-test-signed.apk | tail -1
-          ls -lh apk/*.apk
-      - name: Publish prerelease with direct APK asset
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          TAG="android-test-20261013"
-          gh release create "$TAG" apk/90-pdf-arm64-test-signed.apk \
-            -R "${{ github.repository }}" \
-            --target "${{ github.sha }}" \
-            --title "90 PDF Android ARM64 test APK" \
-            --notes "Test-signed Android ARM64 APK from successful workflow run 38321723322. Temporary key; not suitable for seamless updates. Android device testing pending." \
-            --prerelease
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          if [ "$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)" != "$SOURCE" ]; then
+            echo "This build was superseded; no release was created."
+            exit 0
+          fi
+          gh run download "$RUN_ID" -R "$REPO" -n 90-pdf-android-test-signed -D apk
+          cd apk
+          test -s 90-pdf-arm64-signed.apk
+          grep -Fx "COMMIT=$SOURCE" build-info.txt
+          grep -Fx "RUN_ID=$RUN_ID" build-info.txt
+          grep -Ex 'SIGNING=(persistent|temporary)' build-info.txt
+          grep -Ex '[0-9a-f]{64}  90-pdf-arm64-signed\.apk' SHA256SUMS | sha256sum -c -
+          unzip -tq 90-pdf-arm64-signed.apk
+          TAG="android-$SOURCE"
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            echo "This source already has a published APK."
+            exit 0
+          fi
+          SIGNING_NOTE="Persistent signing key configured. Upgrade eligibility depends on the installed APK having the same signature."
+          FLAGS=()
+          if grep -Fxq 'SIGNING=temporary' build-info.txt; then
+            SIGNING_NOTE="Temporary test signature. This APK is installable but cannot upgrade a build signed with a different key."
+            FLAGS=(--prerelease)
+          fi
+          gh release create "$TAG" 90-pdf-arm64-signed.apk SHA256SUMS build-info.txt \
+            -R "$REPO" --target "$SOURCE" --title "90 PDF for Android (ARM64)" \
+            --notes "Verified build: https://github.com/$REPO/actions/runs/$RUN_ID. $SIGNING_NOTE" "${FLAGS[@]}"

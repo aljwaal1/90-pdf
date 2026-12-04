@@ -48,24 +48,34 @@ function normalizeMetadataFilenames(metadata: ProcessOutput['metadata']): string
     .filter((item) => item.length > 0);
 }
 
-function toWorkflowOutput(input: WorkflowInputFile, index: number): WorkflowOutputFile {
-  if (input instanceof File) {
-    return { blob: input, filename: input.name };
-  }
-  if ('blob' in input && 'filename' in input) {
-    return input;
-  }
-  return { blob: input as Blob, filename: `passthrough_${index + 1}.pdf` };
+const outputExtensions: Record<string, string> = {
+  'application/pdf': 'pdf', 'application/zip': 'zip',
+  'application/vnd.comicbook+zip': 'cbz',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
+  'image/bmp': 'bmp', 'image/tiff': 'tiff', 'image/svg+xml': 'svg',
+  'text/plain': 'txt', 'text/markdown': 'md', 'text/csv': 'csv',
+  'text/html': 'html', 'application/json': 'json',
+};
+
+function nameForBlob(blob: Blob, label: string): string {
+  const mime = blob.type.split(';', 1)[0].toLowerCase();
+  return `${sanitizeLabel(label)}_output.${outputExtensions[mime] ?? (mime ? 'bin' : 'pdf')}`;
+}
+
+export function hasUsableWorkflowOutput(result: ProcessOutput): boolean {
+  const blobs = Array.isArray(result.result) ? result.result : [result.result];
+  return result.success && blobs.length > 0 && blobs.every(blob => blob && blob.size > 0);
 }
 
 export function buildNodeOutputsFromResult(
   result: ProcessOutput,
   nodeLabel: string,
-  inputFiles: WorkflowInputFile[]
+  _inputFiles?: WorkflowInputFile[]
 ): WorkflowOutputFile[] {
-  if (!result.result) {
-    return inputFiles.map((input, index) => toWorkflowOutput(input, index));
-  }
+  if (!hasUsableWorkflowOutput(result) || !result.result) return [];
 
   if (Array.isArray(result.result)) {
     const blobs = result.result;
@@ -81,8 +91,7 @@ export function buildNodeOutputsFromResult(
     }
 
     if (filenames.length !== blobs.length) {
-      const fallbackName = `${sanitizeLabel(nodeLabel)}_output.pdf`;
-      filenames = blobs.map((_, index) => withIndexedSuffix(fallbackName, index));
+      filenames = blobs.map((blob, index) => withIndexedSuffix(nameForBlob(blob, nodeLabel), index));
     }
 
     return blobs.map((blob, index) => ({
@@ -93,7 +102,7 @@ export function buildNodeOutputsFromResult(
 
   return [{
     blob: result.result,
-    filename: (result.filename && result.filename.trim()) || `${sanitizeLabel(nodeLabel)}_output.pdf`,
+    filename: (result.filename && result.filename.trim()) || nameForBlob(result.result, nodeLabel),
   }];
 }
 

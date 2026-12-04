@@ -7,6 +7,7 @@
  */
 
 import { loadPdfjs } from '../loader';
+import { getTextRunBounds } from '../utils/text-run-bounds';
 import { redactPDF, type RedactionArea } from './redact';
 
 /**
@@ -225,22 +226,15 @@ export async function searchTextInPDF(
                         searchPattern.lastIndex = 0; // Reset regex state
 
                         while ((match = searchPattern.exec(text)) !== null) {
-                            // Calculate approximate position of the match within the text item
-                            const matchStart = match.index;
                             const matchText = match[0];
-                            const fullTextWidth = textItem.width;
-                            const charWidth = fullTextWidth / text.length;
-
-                            // Transform matrix: [scaleX, skewX, skewY, scaleY, translateX, translateY]
-                            const transform = textItem.transform;
-                            const x = transform[4] + matchStart * charWidth;
-                            const y = transform[5];
-                            const width = matchText.length * charWidth;
-                            const height = Math.abs(textItem.height) || Math.abs(transform[0]) * 0.8;
-
-                            // Convert to PDF coordinates (origin at bottom-left)
-                            // The y-coordinate from getTextContent is already in PDF coordinates
-                            const pdfY = y;
+                            if (matchText.length === 0) {
+                                searchPattern.lastIndex++;
+                                continue;
+                            }
+                            // Proportional, ligature and Arabic text cannot
+                            // use character averages. Mask the complete run.
+                            const { x, y, width, height } = getTextRunBounds(textItem, viewport);
+                            const pdfY = viewport.height - y - height;
 
                             matches.push({
                                 page: pageNum,
@@ -255,16 +249,12 @@ export async function searchTextInPDF(
 
                             pagesWithMatches.add(pageNum);
 
-                            // Prevent infinite loop for zero-length matches
-                            if (match[0].length === 0) {
-                                searchPattern.lastIndex++;
-                            }
+
                         }
                     }
                 }
-            } catch (pageError) {
-                console.warn(`Error processing page ${pageNum}:`, pageError);
-                // Continue with other pages
+            } catch {
+                throw new Error(`Could not inspect page ${pageNum}. No document was redacted.`);
             }
         }
 
@@ -343,12 +333,17 @@ export async function applyFindAndRedact(
         const redactions: RedactionArea[] = [];
         for (const match of selectedMatches) {
             if (match.page < 1 || match.page > totalPages) {
-                console.warn(`Invalid page number: ${match.page}. Skipping.`);
-                continue;
+                throw new Error('A selected match is no longer on an existing page.');
             }
 
             const pageDim = pageDimensions.get(match.page);
-            if (!pageDim) continue;
+            if (!pageDim) throw new Error('Could not verify the selected page dimensions.');
+
+            if (![match.x, match.y, match.width, match.height].every(Number.isFinite) ||
+                match.width <= 0 || match.height <= 0 || match.x >= pageDim.width ||
+                match.y >= pageDim.height || match.x + match.width <= 0 || match.y + match.height <= 0) {
+                throw new Error('A selected redaction could not be located on the page.');
+            }
 
             const padX = 1.5;
             const padY = 1.5;
@@ -392,7 +387,7 @@ export async function applyFindAndRedact(
         return {
             success: true,
             result: blob,
-            redactedCount: selectedMatches.length,
+            redactedCount: redactions.length,
         };
     } catch (error) {
         console.error('Redaction error:', error);

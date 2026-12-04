@@ -2,7 +2,7 @@
  * Software Updater & Version Comparison Tests
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { afterEach, describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   parseVersionParts,
   compareVersions,
@@ -15,6 +15,7 @@ import {
   saveUpdateSettings,
   shouldCheckUpdate,
   checkUpdate,
+  GITHUB_RELEASE_ENDPOINTS,
 } from '@/lib/updater';
 import type { ReleaseAsset } from '@/types/updater';
 
@@ -23,6 +24,8 @@ describe('Software Updater', () => {
     localStorage.clear();
     sessionStorage.clear();
   });
+
+  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
   describe('parseVersionParts', () => {
     it('parses standard semver versions', () => {
@@ -65,6 +68,15 @@ describe('Software Updater', () => {
       expect(compareVersions('2026.09.12-6178132', 'v2026.09.12-6178132')).toBe(false);
     });
 
+    it('compares Android SHA tags to the built revision or publish timestamp, never as SemVer', () => {
+      vi.stubEnv('NEXT_PUBLIC_BUILD_SHA', 'a'.repeat(40));
+      vi.stubEnv('NEXT_PUBLIC_BUILD_DATE', '2026-09-10T09:00:00Z');
+      expect(compareVersions('0.2.0', 'android-' + 'a'.repeat(40), '2026-09-11T09:00:00Z')).toBe(false);
+      expect(compareVersions('0.2.0', 'android-' + 'b'.repeat(40), '2026-09-09T09:00:00Z')).toBe(false);
+      expect(compareVersions('0.2.0', 'android-' + 'b'.repeat(40), '2026-09-11T09:00:00Z')).toBe(true);
+      expect(compareVersions('0.2.0', 'android-' + 'b'.repeat(40))).toBe(false);
+    });
+
     it('handles falsy or empty versions gracefully', () => {
       expect(compareVersions('', 'v2026.09.12')).toBe(true);
       expect(compareVersions('v2026.09.12', '')).toBe(false);
@@ -80,6 +92,7 @@ describe('Software Updater', () => {
       expect(categorizeAsset('PDFCraft.AppImage')).toBe('linux-appimage');
       expect(categorizeAsset('PDFCraft.deb')).toBe('linux-deb');
       expect(categorizeAsset('source-code.zip')).toBe('source');
+      expect(categorizeAsset('90-pdf-arm64.apk')).toBe('android-apk');
     });
 
     it('matches Windows platform assets with portable prioritized', () => {
@@ -145,31 +158,55 @@ describe('Software Updater', () => {
     });
 
     it('fetches release and discovers update via mocked fetch', async () => {
+      vi.stubGlobal('navigator', { userAgent: 'Windows', platform: 'Win64' });
       const mockGitHubResponse = {
         tag_name: 'v2026.09.15-xyz',
         name: 'PDFCraft v2026.09.15',
         published_at: '2026-09-15T12:00:00Z',
-        html_url: 'https://github.com/PDFCraftTool/pdfcraft/releases/tag/v2026.09.15-xyz',
+        html_url: 'https://github.com/aljwaal1/90-pdf/releases/tag/v2026.09.15-xyz',
         body: '## Release notes',
         assets: [
           {
             name: 'PDFCraft-Windows-x64-Portable.zip',
-            browser_download_url: 'https://example.com/portable.zip',
+            browser_download_url: 'https://github.com/aljwaal1/90-pdf/releases/download/v2026.09.15-xyz/portable.zip',
             size: 10485760,
           },
         ],
       };
 
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => mockGitHubResponse,
-      });
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => mockGitHubResponse }));
 
       const result = await checkUpdate({ force: true });
       expect(result.hasUpdate).toBe(true);
       expect(result.latestVersion).toBe('v2026.09.15-xyz');
       expect(result.release?.assets.some(a => a.platformType === 'windows-portable')).toBe(true);
 
+    });
+
+    it('only accepts official Android downloads and never queries mirrors', async () => {
+      vi.stubGlobal('navigator', { userAgent: 'Android 15', platform: 'Linux' });
+      vi.stubEnv('NEXT_PUBLIC_BUILD_SHA', 'a'.repeat(40));
+      vi.stubEnv('NEXT_PUBLIC_BUILD_DATE', '2026-09-10T09:00:00Z');
+      const tag = 'android-' + 'b'.repeat(40);
+      const official = `https://github.com/aljwaal1/90-pdf/releases/download/${tag}/90-pdf.apk`;
+      const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+        tag_name: tag,
+        html_url: 'https://example.net/release',
+        published_at: '2026-09-11T09:00:00Z',
+        assets: [
+          { name: 'repacked.apk', size: 2, browser_download_url: 'https://example.net/repacked.apk' },
+          { name: 'wrong-owner.apk', size: 2, browser_download_url: 'https://github.com/PDFCraftTool/pdfcraft/releases/download/foo/wrong-owner.apk' },
+          { name: '90-pdf.apk', size: 10000, browser_download_url: official },
+        ],
+      }) });
+      vi.stubGlobal('fetch', fetcher);
+      const result = await checkUpdate({ force: true });
+      expect(fetcher).toHaveBeenCalledOnce();
+      expect(fetcher.mock.calls[0][0]).toBe(GITHUB_RELEASE_ENDPOINTS[0]);
+      expect(result.hasUpdate).toBe(true);
+      expect(result.matchedAssets.all).toHaveLength(1);
+      expect(result.matchedAssets.primary?.downloadUrl).toBe(official);
+      expect(result.release?.htmlUrl).toBe('https://github.com/aljwaal1/90-pdf/releases');
     });
 
     it('disables update checking when NEXT_PUBLIC_DISABLE_UPDATE_CHECK is true', async () => {

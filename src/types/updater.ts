@@ -8,10 +8,11 @@ export type AssetPlatformType =
   | 'macos-dmg'
   | 'linux-appimage'
   | 'linux-deb'
+  | 'android-apk'
   | 'source'
   | 'other';
 
-export type HostPlatform = 'windows' | 'macos' | 'linux' | 'unknown';
+export type HostPlatform = 'android' | 'windows' | 'macos' | 'linux' | 'unknown';
 
 export interface ReleaseAsset {
   name: string;
@@ -19,7 +20,6 @@ export interface ReleaseAsset {
   size: number;
   platformType: AssetPlatformType;
   browserDownloadUrl: string;
-  mirrorDownloadUrl?: string;
 }
 
 export interface ReleaseInfo {

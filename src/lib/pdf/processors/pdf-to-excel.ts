@@ -47,7 +47,7 @@ export class PDFToExcelProcessor extends BasePDFProcessor {
                     } else if (type === 'status') {
                         this.updateProgress(0, message);
                     } else if (type === 'error') {
-                        reject(new Error(error || 'Worker initialization failed'));
+                        reject(new Error(error || message || 'Worker initialization failed'));
                     }
                 };
 
@@ -209,14 +209,13 @@ export class PDFToExcelProcessor extends BasePDFProcessor {
             );
 
         } catch (error) {
-            console.error('Conversion error:', error);
-            this.terminateWorker();
-
             return this.createErrorOutput(
                 PDFErrorCode.PROCESSING_FAILED,
                 'Failed to convert PDF to Excel.',
                 error instanceof Error ? error.message : 'Unknown error'
             );
+        } finally {
+            this.terminateWorker();
         }
     }
 }

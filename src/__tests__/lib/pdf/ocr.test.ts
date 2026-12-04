@@ -10,17 +10,18 @@ import {
 } from '@/lib/pdf/processors/ocr';
 import { PDFErrorCode } from '@/types/pdf';
 
-// Mock Tesseract.js
-const mockRecognize = vi.fn().mockResolvedValue({
+// Tesseract 6 models expose words within blocks, not at data.words.
+const mockRecognition = {
   data: {
     text: 'Hello World 测试中文',
-    words: [
-      { text: 'Hello', bbox: { x0: 10, y0: 10, x1: 50, y1: 25 } },
-      { text: 'World', bbox: { x0: 55, y0: 10, x1: 95, y1: 25 } },
-      { text: '测试中文', bbox: { x0: 100, y0: 10, x1: 150, y1: 25 } },
-    ],
+    blocks: [{ paragraphs: [{ lines: [{ words: [
+      { text: 'Hello', confidence: 96, bbox: { x0: 10, y0: 10, x1: 50, y1: 25 } },
+      { text: 'World', confidence: 92, bbox: { x0: 55, y0: 10, x1: 95, y1: 25 } },
+      { text: '测试中文', confidence: 84, bbox: { x0: 100, y0: 10, x1: 150, y1: 25 } },
+    ] }] }] }],
   },
-});
+};
+const mockRecognize = vi.fn().mockResolvedValue(mockRecognition);
 
 const mockTerminate = vi.fn().mockResolvedValue(undefined);
 
@@ -86,6 +87,8 @@ vi.mock('@/lib/pdf/loader', () => {
             }),
             embedFont: vi.fn().mockImplementation(async () => ({
               name: 'MockFont',
+              getCharacterSet: () => [...'HelloWrd测试中文'].map(char => char.codePointAt(0)),
+              widthOfTextAtSize: () => 10,
             })),
             registerFontkit: vi.fn(),
             setTitle: vi.fn(),
@@ -103,6 +106,7 @@ vi.mock('@/lib/pdf/loader', () => {
         StandardFonts: {
           Helvetica: 'Helvetica',
         },
+        degrees: (angle: number) => ({ angle }),
         rgb: vi.fn().mockReturnValue({ r: 0, g: 0, b: 0 }),
       };
     }),
@@ -114,6 +118,7 @@ describe('OCRProcessor', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(16) })));
     processor = createOCRProcessor();
 
     // Mock document.createElement for canvas rendering
@@ -247,6 +252,23 @@ describe('OCRProcessor', () => {
       expect(result.filename).toBe('scanned_doc_searchable.pdf');
       expect(result.result).toBeInstanceOf(Blob);
       expect(mockDrawText).toHaveBeenCalled();
+    });
+
+    it('does not claim a PDF is searchable when no text was recognized', async () => {
+      mockRecognize.mockResolvedValueOnce({ data: { text: '', blocks: [] } });
+      const file = new File(['%PDF-1.6'], 'blank.pdf', { type: 'application/pdf' });
+      const result = await processor.process({ files: [file], options: { outputFormat: 'searchable-pdf' } });
+      expect(result.success).toBe(false);
+      expect(result.error?.message).toContain('No searchable text');
+      expect(mockDrawText).not.toHaveBeenCalled();
+    });
+
+    it('returns a real failure instead of successful OCR markup after recognition crashes', async () => {
+      mockRecognize.mockRejectedValueOnce(new Error('recognition failed'));
+      const file = new File(['%PDF-1.6'], 'blank.pdf', { type: 'application/pdf' });
+      const result = await processor.process({ files: [file], options: { outputFormat: 'text' } });
+      expect(result.success).toBe(false);
+      expect(result.error?.code).toBe(PDFErrorCode.PROCESSING_FAILED);
     });
 
     it('supports legacy single language string option', async () => {

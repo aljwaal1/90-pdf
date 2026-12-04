@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useCallback } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { FileUploader } from '../FileUploader';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -10,6 +10,7 @@ import type { SignatureValidationResult } from '@/types/digital-signature';
 export function ValidateSignatureTool({ className = '' }: { className?: string }) {
   const t = useTranslations('common');
   const tTool = useTranslations('tools.validateSign');
+  const ar = useLocale() === 'ar';
 
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [results, setResults] = useState<SignatureValidationResult[]>([]);
@@ -160,6 +161,11 @@ export function ValidateSignatureTool({ className = '' }: { className?: string }
       {/* Results */}
       {validated && !loading && (
         <div className="space-y-4">
+          <p className="text-sm text-[hsl(var(--color-muted-foreground))]">
+            {ar
+              ? 'التحقق هنا لسلامة البايتات الموقّعة. لا يتحقق التطبيق من سلسلة الثقة أو إلغاء الشهادات؛ يمكن مطابقة شهادة الموقّع يدويًا.'
+              : 'This verifies the signed bytes. It does not check certificate revocation or a trust chain; you can pin the exact signer certificate.'}
+          </p>
           {results.length === 0 ? (
             <Card variant="outlined">
               <div className="text-center py-8">
@@ -179,8 +185,8 @@ export function ValidateSignatureTool({ className = '' }: { className?: string }
                     {tTool('signaturesFound', { count: results.length })}
                   </span>
                   <span className="text-[hsl(var(--color-muted-foreground))]">·</span>
-                  <span className={`text-sm ${results.filter(r => r.isValid && !r.isExpired).length === results.length ? 'text-green-600 dark:text-green-400' : 'text-yellow-600 dark:text-yellow-400'}`}>
-                    {tTool('validCount', { count: results.filter(r => r.isValid && !r.isExpired).length })}
+                  <span className={`text-sm ${results.filter(r => r.isValid && !r.isExpired && r.coverageStatus === 'full').length === results.length ? 'text-green-600 dark:text-green-400' : 'text-yellow-600 dark:text-yellow-400'}`}>
+                    {tTool('validCount', { count: results.filter(r => r.isValid && !r.isExpired && r.coverageStatus === 'full').length })}
                   </span>
                   {trustedCertName && (
                     <>
@@ -207,6 +213,10 @@ export function ValidateSignatureTool({ className = '' }: { className?: string }
                   statusColor = 'text-yellow-600 dark:text-yellow-400';
                   statusBg = 'bg-yellow-50 border-yellow-200 dark:bg-yellow-950 dark:border-yellow-800';
                   statusText = tTool('certificateExpired');
+                } else if (result.coverageStatus === 'partial') {
+                  statusColor = 'text-yellow-600 dark:text-yellow-400';
+                  statusBg = 'bg-yellow-50 border-yellow-200 dark:bg-yellow-950 dark:border-yellow-800';
+                  statusText = ar ? 'توقيع صحيح لنسخة سابقة؛ توجد بيانات خارج التوقيع' : 'Earlier bytes verify; later data is not covered';
                 } else if (result.isSelfSigned) {
                   statusColor = 'text-yellow-600 dark:text-yellow-400';
                   statusBg = 'bg-yellow-50 border-yellow-200 dark:bg-yellow-950 dark:border-yellow-800';
@@ -219,7 +229,7 @@ export function ValidateSignatureTool({ className = '' }: { className?: string }
                       {/* Header */}
                       <div className="flex items-start justify-between">
                         <div>
-                          <h4 className="font-semibold text-[hsl(var(--color-foreground))]">Signature {index + 1}</h4>
+                          <h4 className="font-semibold text-[hsl(var(--color-foreground))]">{ar ? 'التوقيع' : 'Signature'} {index + 1}</h4>
                           <p className={`text-sm ${statusColor}`}>{statusText}</p>
                         </div>
                         <div className="flex gap-2">

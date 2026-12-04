@@ -40,10 +40,10 @@ export function OptimizeRepairToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '线性化 Fast Web View 选项' : 'Linearization Options'}
+              {isZh ? 'خيارات تحسين العرض السريع' : 'Linearization Options'}
             </label>
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-foreground">{isZh ? '启用 Cross-Reference 对象流高效压缩' : 'Enable Object Stream Compression'}</span>
+              <span className="font-medium text-foreground">{isZh ? 'ضغط تدفقات الكائنات' : 'Enable Object Stream Compression'}</span>
               <input
                 type="checkbox"
                 checked={useObjectStreams}
@@ -52,7 +52,7 @@ export function OptimizeRepairToolOptions({
               />
             </div>
             <p className="text-[11px] text-muted-foreground">
-              {isZh ? '重组 PDF 内部结构，支持在网页浏览器中按需首屏秒开，无需等待下载完整大文件。' : 'Optimizes PDF for byte-serving fast web view streaming.'}
+              {isZh ? 'تهيئة ملف PDF لعرض الويب السريع عبر أجزاء الملف.' : 'Optimizes PDF for byte-serving fast web view streaming.'}
             </p>
           </div>
         </div>
@@ -68,11 +68,11 @@ export function OptimizeRepairToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '扫描件倾斜校正与纠偏' : 'Deskew & Align'}
+              {isZh ? 'تصحيح الميل والمحاذاة' : 'Deskew & Align'}
             </label>
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs">
-                <span>{isZh ? '霍夫变换灵敏度阈值' : 'Hough Sensitivity Threshold'}</span>
+                <span>{isZh ? 'حساسية اكتشاف الميل' : 'Hough Sensitivity Threshold'}</span>
                 <span className="font-semibold text-primary">{threshold}</span>
               </div>
               <input
@@ -85,15 +85,15 @@ export function OptimizeRepairToolOptions({
               />
             </div>
             <div className="space-y-1.5 pt-2">
-              <label className="text-xs text-muted-foreground">{isZh ? '检测分析分辨率 (DPI)' : 'Analysis DPI'}</label>
+              <label className="text-xs text-muted-foreground">{isZh ? 'دقة التحليل' : 'Analysis DPI'}</label>
               <select
                 value={dpi}
                 onChange={(e) => onChange('dpi', parseInt(e.target.value) || 150)}
                 className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-border bg-background"
               >
-                <option value={96}>{isZh ? '96 DPI (快速分析)' : '96 DPI (Fast)'}</option>
-                <option value={150}>{isZh ? '150 DPI (平衡标准)' : '150 DPI (Balanced)'}</option>
-                <option value={300}>{isZh ? '300 DPI (高精微校正)' : '300 DPI (Accurate)'}</option>
+                <option value={96}>{isZh ? '96 DPI سريع' : '96 DPI (Fast)'}</option>
+                <option value={150}>{isZh ? '150 DPI متوازن' : '150 DPI (Balanced)'}</option>
+                <option value={300}>{isZh ? '300 DPI دقيق' : '300 DPI (Accurate)'}</option>
               </select>
             </div>
           </div>
@@ -110,15 +110,15 @@ export function OptimizeRepairToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '转换为 PDF/A 归档规范' : 'PDF/A Compliance'}
+              {isZh ? 'توافق PDF/A' : 'PDF/A Compliance'}
             </label>
             <div className="space-y-1.5">
-              <label className="text-xs text-muted-foreground">{isZh ? 'ISO 归档合规级别' : 'Archival Level'}</label>
+              <label className="text-xs text-muted-foreground">{isZh ? 'مستوى الأرشفة' : 'Archival Level'}</label>
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { id: '1b', label: 'PDF/A-1b', desc: isZh ? '基础视觉' : 'Basic' },
-                  { id: '2b', label: 'PDF/A-2b', desc: isZh ? '推荐标准' : 'Standard' },
-                  { id: '3b', label: 'PDF/A-3b', desc: isZh ? '支持附件' : 'Extensible' },
+                  { id: '1b', label: 'PDF/A-1b', desc: isZh ? 'أساسي' : 'Basic' },
+                  { id: '2b', label: 'PDF/A-2b', desc: isZh ? 'قياسي' : 'Standard' },
+                  { id: '3b', label: 'PDF/A-3b', desc: isZh ? 'قابل للتوسعة' : 'Extensible' },
                 ].map((l) => (
                   <button
                     key={l.id}
@@ -138,7 +138,7 @@ export function OptimizeRepairToolOptions({
             </div>
             <div className="space-y-2 pt-2 text-xs">
               <label className="flex items-center justify-between cursor-pointer">
-                <span>{isZh ? '全量嵌入所有字体 (Embed Fonts)' : 'Embed All Fonts'}</span>
+                <span>{isZh ? 'تضمين جميع الخطوط' : 'Embed All Fonts'}</span>
                 <input
                   type="checkbox"
                   checked={embedFonts}
@@ -147,7 +147,7 @@ export function OptimizeRepairToolOptions({
                 />
               </label>
               <label className="flex items-center justify-between cursor-pointer">
-                <span>{isZh ? '透明度展平合规化' : 'Flatten Transparencies'}</span>
+                <span>{isZh ? 'تسطيح الشفافية' : 'Flatten Transparencies'}</span>
                 <input
                   type="checkbox"
                   checked={flattenTransparency}
@@ -169,22 +169,22 @@ export function OptimizeRepairToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '字体转曲 / 矢量轮廓化' : 'Font to Outlines'}
+              {isZh ? 'تحويل الخطوط إلى مسارات' : 'Font to Outlines'}
             </label>
             <div className="space-y-1.5">
-              <label className="text-xs text-muted-foreground">{isZh ? '轮廓渲染解析度 (DPI)' : 'Rendering DPI'}</label>
+              <label className="text-xs text-muted-foreground">{isZh ? 'دقة العرض' : 'Rendering DPI'}</label>
               <select
                 value={dpi}
                 onChange={(e) => onChange('dpi', parseInt(e.target.value) || 300)}
                 className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-border bg-background"
               >
-                <option value={150}>{isZh ? '150 DPI (屏幕预览)' : '150 DPI (Preview)'}</option>
-                <option value={300}>{isZh ? '300 DPI (标准印刷转曲)' : '300 DPI (Standard)'}</option>
-                <option value={600}>{isZh ? '600 DPI (超高清印前)' : '600 DPI (High-res)'}</option>
+                <option value={150}>{isZh ? '150 DPI للمعاينة' : '150 DPI (Preview)'}</option>
+                <option value={300}>{isZh ? '300 DPI قياسي' : '300 DPI (Standard)'}</option>
+                <option value={600}>{isZh ? '600 DPI عالية الدقة' : '600 DPI (High-res)'}</option>
               </select>
             </div>
             <div className="pt-2 flex items-center justify-between text-xs">
-              <span>{isZh ? '保留底层不可见可选文本' : 'Preserve Selectable Text Layer'}</span>
+              <span>{isZh ? 'الاحتفاظ بطبقة النص القابل للتحديد' : 'Preserve Selectable Text Layer'}</span>
               <input
                 type="checkbox"
                 checked={preserveSelectableText}
@@ -204,14 +204,14 @@ export function OptimizeRepairToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '图层 (OCG) 管理' : 'Layer Management'}
+              {isZh ? 'إدارة الطبقات' : 'Layer Management'}
             </label>
             <div className="space-y-1.5">
-              <label className="text-xs text-muted-foreground">{isZh ? '处理方式' : 'Action'}</label>
+              <label className="text-xs text-muted-foreground">{isZh ? 'الإجراء' : 'Action'}</label>
               <div className="grid grid-cols-2 gap-2">
                 {[
-                  { id: 'remove-hidden', label: isZh ? '清理不可见隐藏图层' : 'Purge Hidden Layers' },
-                  { id: 'flatten-all', label: isZh ? '合并全部图层' : 'Flatten All Layers' },
+                  { id: 'remove-hidden', label: isZh ? 'إزالة الطبقات المخفية' : 'Purge Hidden Layers' },
+                  { id: 'flatten-all', label: isZh ? 'تسطيح كل الطبقات' : 'Flatten All Layers' },
                 ].map((a) => (
                   <button
                     key={a.id}
@@ -241,11 +241,11 @@ export function OptimizeRepairToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '墨水屏电子书阅读优化' : 'E-Ink Optimizer'}
+              {isZh ? 'تحسين لشاشات الحبر الإلكتروني' : 'E-Ink Optimizer'}
             </label>
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs">
-                <span>{isZh ? '黑度对比度提升' : 'Black Contrast Boost'}</span>
+                <span>{isZh ? 'تعزيز تباين الأسود' : 'Black Contrast Boost'}</span>
                 <span className="font-semibold text-primary">+{contrastOffset}%</span>
               </div>
               <input
@@ -259,7 +259,7 @@ export function OptimizeRepairToolOptions({
             </div>
             <div className="space-y-1.5 pt-2">
               <div className="flex justify-between text-xs">
-                <span>{isZh ? '笔画文字加粗膨胀' : 'Stroke Dilation'}</span>
+                <span>{isZh ? 'توسيع ضربات الخط' : 'Stroke Dilation'}</span>
                 <span className="font-semibold text-primary">{dilationAmount} px</span>
               </div>
               <input
@@ -277,17 +277,17 @@ export function OptimizeRepairToolOptions({
     }
 
     case 'batch-watermark-remover': {
-      const watermarkText = options.watermarkText || (isZh ? '机密' : 'CONFIDENTIAL');
+      const watermarkText = options.watermarkText || (isZh ? 'سري' : 'CONFIDENTIAL');
       const removeImages = options.removeImages ?? true;
 
       return (
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '批量去水印参数' : 'Batch Watermark Remover'}
+              {isZh ? 'إزالة علامات مائية دفعة واحدة' : 'Batch Watermark Remover'}
             </label>
             <div className="space-y-1.5">
-              <label className="text-xs text-foreground font-medium">{isZh ? '要消除的水印文字关键词' : 'Watermark Keyword'}</label>
+              <label className="text-xs text-foreground font-medium">{isZh ? 'كلمة العلامة المائية' : 'Watermark Keyword'}</label>
               <input
                 type="text"
                 value={watermarkText}
@@ -296,7 +296,7 @@ export function OptimizeRepairToolOptions({
               />
             </div>
             <div className="pt-2 flex items-center justify-between text-xs">
-              <span>{isZh ? '同时尝试识别并剔除浅色背景图水印' : 'Remove Background Image Watermarks'}</span>
+              <span>{isZh ? 'إزالة علامات الخلفية المصوّرة' : 'Remove Background Image Watermarks'}</span>
               <input
                 type="checkbox"
                 checked={removeImages}
@@ -316,14 +316,14 @@ export function OptimizeRepairToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '死链检测与自动修复' : 'Dead Link Debugger'}
+              {isZh ? 'إصلاح الروابط' : 'Dead Link Debugger'}
             </label>
             <div className="space-y-1.5">
-              <label className="text-xs text-muted-foreground">{isZh ? '失效链接处理策略' : 'Action'}</label>
+              <label className="text-xs text-muted-foreground">{isZh ? 'الإجراء' : 'Action'}</label>
               <div className="grid grid-cols-2 gap-2">
                 {[
-                  { id: 'remove-broken', label: isZh ? '移除失效超链接' : 'Purge Broken Links' },
-                  { id: 'redirect-https', label: isZh ? '自动升级 HTTP 到 HTTPS' : 'Upgrade to HTTPS' },
+                  { id: 'remove-broken', label: isZh ? 'إزالة الروابط المعطلة' : 'Purge Broken Links' },
+                  { id: 'redirect-https', label: isZh ? 'الترقية إلى HTTPS' : 'Upgrade to HTTPS' },
                 ].map((a) => (
                   <button
                     key={a.id}
@@ -354,15 +354,15 @@ export function OptimizeRepairToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '手写笔记与墨水增强' : 'Handwriting Ink Booster'}
+              {isZh ? 'تعزيز حبر الكتابة اليدوية' : 'Handwriting Ink Booster'}
             </label>
             <div className="space-y-1.5">
-              <label className="text-xs text-muted-foreground">{isZh ? '笔迹滤镜类型' : 'Ink Mode'}</label>
+              <label className="text-xs text-muted-foreground">{isZh ? 'نوع الحبر' : 'Ink Mode'}</label>
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { id: 'pen', label: isZh ? '钢笔/签字笔' : 'Pen' },
-                  { id: 'pencil', label: isZh ? '铅笔浅印' : 'Pencil' },
-                  { id: 'marker', label: isZh ? '过滤荧光笔' : 'No Marker' },
+                  { id: 'pen', label: isZh ? 'قلم حبر' : 'Pen' },
+                  { id: 'pencil', label: isZh ? 'قلم رصاص' : 'Pencil' },
+                  { id: 'marker', label: isZh ? 'دون قلم تحديد' : 'No Marker' },
                 ].map((k) => (
                   <button
                     key={k.id}
@@ -381,7 +381,7 @@ export function OptimizeRepairToolOptions({
             </div>
             <div className="space-y-1.5 pt-2">
               <div className="flex justify-between text-xs">
-                <span>{isZh ? '二值化阈值' : 'Threshold'}</span>
+                <span>{isZh ? 'العتبة' : 'Threshold'}</span>
                 <span className="font-semibold text-primary">{threshold}</span>
               </div>
               <input
@@ -395,7 +395,7 @@ export function OptimizeRepairToolOptions({
             </div>
             <div className="space-y-1.5 pt-2">
               <div className="flex justify-between text-xs">
-                <span>{isZh ? '黑度加深' : 'Contrast'}</span>
+                <span>{isZh ? 'التباين' : 'Contrast'}</span>
                 <span className="font-semibold text-primary">{contrast}x</span>
               </div>
               <input

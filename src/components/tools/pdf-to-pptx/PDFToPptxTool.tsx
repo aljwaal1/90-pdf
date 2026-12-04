@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useCallback, useRef } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Presentation, Trash2, RefreshCw, CheckCircle2, AlertCircle } from 'lucide-react';
 import { FileUploader } from '../FileUploader';
 import { ProcessingProgress, ProcessingStatus } from '../ProcessingProgress';
@@ -29,6 +29,7 @@ export interface PDFToPptxToolProps {
  * Converts PDF files to PowerPoint presentations (PPTX).
  */
 export function PDFToPptxTool({ className = '' }: PDFToPptxToolProps) {
+    const locale = useLocale();
     const t = useTranslations('common');
     const tTools = useTranslations('tools');
 
@@ -163,6 +164,12 @@ export function PDFToPptxTool({ className = '' }: PDFToPptxToolProps) {
                 label={tTools('pdfToPptx.uploadLabel') || 'Upload PDF'}
                 description={tTools('pdfToPptx.uploadDescription') || 'Drag and drop a PDF file here, or click to browse.'}
             />
+
+            <p className="text-sm text-[hsl(var(--color-muted-foreground))]">
+                {locale === 'ar'
+                    ? 'تتحول كل صفحة إلى صورة على شريحة. لا يمكن تعديل النصوص أو العناصر الأصلية داخل الصورة.'
+                    : 'Each page becomes an image on its own slide. The original text and objects are not editable.'}
+            </p>
 
             {/* Error Message */}
             {error && (

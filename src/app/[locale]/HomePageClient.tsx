@@ -1,321 +1,144 @@
 'use client';
 
+import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
-import { ChevronLeft, ArrowRight, Zap, Wrench, Lock, Sparkles, Edit, FileImage, FolderOpen, Settings, ShieldCheck, Star, LayoutGrid } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, ChevronRight, Edit3, Files, Layers3, Search, ShieldCheck, Star, Wrench, X } from 'lucide-react';
 import { Header } from '@/components/layout/Header';
-import { Footer } from '@/components/layout/Footer';
-import { ToolGrid } from '@/components/tools/ToolGrid';
-import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { getAllTools, getToolsByCategory, getPopularTools } from '@/config/tools';
+import { OpenStudioActions } from '@/components/common/OpenStudioActions';
+import { RecentHistory } from '@/components/common/RecentHistory';
+import { FavoriteButton } from '@/components/ui/FavoriteButton';
+import { getAllTools, getPopularTools } from '@/config/tools';
+import { useFavorites } from '@/hooks/useFavorites';
+import { searchTools } from '@/lib/utils/search';
 import { type Locale } from '@/lib/i18n/config';
-import { CATEGORY_INFO, type ToolCategory } from '@/types/tool';
+import { type Tool, type ToolCategory } from '@/types/tool';
 
-interface HomePageClientProps {
+interface Props {
   locale: Locale;
   localizedToolContent?: Record<string, { title: string; description: string }>;
 }
 
-export default function HomePageClient({ locale, localizedToolContent }: HomePageClientProps) {
-  const t = useTranslations();
-  const allTools = getAllTools();
-  const popularTools = getPopularTools();
+const categories = [
+  ['organize-manage', 'organizeManage', Files],
+  ['edit-annotate', 'editAnnotate', Edit3],
+  ['convert-to-pdf', 'convertToPdf', ArrowDownToLine],
+  ['convert-from-pdf', 'convertFromPdf', ArrowUpFromLine],
+  ['optimize-repair', 'optimizeRepair', Wrench],
+  ['secure-pdf', 'securePdf', ShieldCheck],
+] as const satisfies readonly [ToolCategory, string, typeof Files][];
 
-  // Feature highlights (same as before)
-  const features = [
-    {
-      icon: ShieldCheck,
-      titleKey: 'home.features.privacy.title',
-      descriptionKey: 'home.features.privacy.description',
-      color: 'text-green-500',
-    },
-    {
-      icon: Zap,
-      titleKey: 'home.features.free.title',
-      descriptionKey: 'home.features.free.description',
-      color: 'text-yellow-500',
-    },
-    {
-      icon: Wrench,
-      titleKey: 'home.features.powerful.title',
-      descriptionKey: 'home.features.powerful.description',
-      color: 'text-blue-500',
-    },
-  ];
+const card = 'rounded-xl border border-[hsl(var(--color-border))] bg-[hsl(var(--color-card))]';
 
-  // Category icons mapping
-  const categoryIcons: Record<ToolCategory, typeof Edit> = {
-    'edit-annotate': Edit,
-    'convert-to-pdf': FileImage,
-    'convert-from-pdf': FileImage,
-    'organize-manage': FolderOpen,
-    'optimize-repair': Settings,
-    'secure-pdf': ShieldCheck,
-  };
+export default function HomePageClient({ locale, localizedToolContent }: Props) {
+  const t = useTranslations('workspace');
+  const categoriesT = useTranslations('home.categories');
+  const [query, setQuery] = useState('');
+  const trimmedQuery = query.trim();
+  const matches = useMemo(() => searchTools(trimmedQuery, localizedToolContent).slice(0, 10), [trimmedQuery, localizedToolContent]);
+  const { favorites, isLoaded } = useFavorites();
+  const favoriteTools = getAllTools().filter(tool => favorites.includes(tool.id));
+  const popular = getPopularTools().slice(0, 6);
 
-  const categoryTranslationKeys: Record<ToolCategory, string> = {
-    'edit-annotate': 'editAnnotate',
-    'convert-to-pdf': 'convertToPdf',
-    'convert-from-pdf': 'convertFromPdf',
-    'organize-manage': 'organizeManage',
-    'optimize-repair': 'optimizeRepair',
-    'secure-pdf': 'securePdf',
-  };
-
-  // Category sections to display
-  const categoryOrder: ToolCategory[] = [
-    'edit-annotate',
-    'convert-to-pdf',
-    'convert-from-pdf',
-    'organize-manage',
-    'optimize-repair',
-    'secure-pdf',
-  ];
-
-  const categoryStyles: Record<ToolCategory, string> = {
-    'edit-annotate': 'from-fuchsia-600 via-purple-600 to-indigo-700',
-    'convert-to-pdf': 'from-sky-500 via-blue-600 to-indigo-700',
-    'convert-from-pdf': 'from-teal-500 via-emerald-600 to-green-700',
-    'organize-manage': 'from-orange-500 via-amber-500 to-rose-600',
-    'optimize-repair': 'from-violet-600 via-indigo-600 to-blue-700',
-    'secure-pdf': 'from-slate-700 via-slate-800 to-cyan-900',
-  };
+  function toolList(tools: Tool[]) {
+    return (
+      <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {tools.map(tool => (
+          <li key={tool.id} className={`${card} flex min-w-0 items-center gap-1 pe-1`}>
+            <Link href={`/${locale}/tools/${tool.slug}`} className="flex min-h-12 min-w-0 flex-1 items-center px-3 py-2 text-sm font-semibold [overflow-wrap:anywhere]">
+              {localizedToolContent?.[tool.id]?.title || tool.id.replace(/-/g, ' ')}
+            </Link>
+            <FavoriteButton toolId={tool.id} size="lg" className="shrink-0" />
+          </li>
+        ))}
+      </ul>
+    );
+  }
 
   return (
-    <div className="min-h-screen flex flex-col overflow-x-clip bg-[hsl(var(--color-background))]">
-      <Header locale={locale} />
-
-      <main id="main-content" className="flex-1 relative" tabIndex={-1}>
-        {/* Hero Section */}
-        <section
-          className="relative overflow-hidden pt-24 pb-12 sm:pt-28 sm:pb-20 lg:pt-32 lg:pb-28"
-          aria-labelledby="hero-title"
-        >
-          {/* Animated Background Blobs */}
-          <div className="absolute top-0 left-0 w-full h-full overflow-hidden pointer-events-none -z-10">
-            <div className="absolute top-0 left-1/4 w-96 h-96 bg-[hsl(var(--color-primary)/0.2)] rounded-full mix-blend-multiply filter blur-3xl opacity-70 animate-blob" />
-            <div className="absolute top-0 right-1/4 w-96 h-96 bg-[hsl(var(--color-accent)/0.2)] rounded-full mix-blend-multiply filter blur-3xl opacity-70 animate-blob animation-delay-2000" />
-            <div className="absolute -bottom-32 left-1/2 w-96 h-96 bg-[hsl(var(--color-secondary)/0.3)] rounded-full mix-blend-multiply filter blur-3xl opacity-70 animate-blob animation-delay-4000" />
+    <div className="min-h-[100dvh] bg-[hsl(var(--color-background))]">
+      <Header locale={locale} showSearch={false} />
+      <main id="main-content" tabIndex={-1} className="mx-auto max-w-5xl space-y-6 px-4 pb-7 pt-[calc(var(--app-safe-top)+4.8rem)] sm:px-6 sm:pt-[calc(var(--app-safe-top)+6rem)]">
+        <section aria-labelledby="workspace-title" className={`${card} space-y-4 p-4 sm:p-5`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h1 id="workspace-title" className="text-xl font-bold sm:text-2xl">{t('title')}</h1>
+              <p className="mt-1 text-sm text-[hsl(var(--color-muted-foreground))]">{t('subtitle')}</p>
+            </div>
+            <Link href={`/${locale}/studio`} className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-bold text-[hsl(var(--color-primary))]">
+              <Layers3 size={18} aria-hidden="true" />
+              {t('openStudio')}
+            </Link>
           </div>
+          <OpenStudioActions locale={locale} />
+        </section>
 
-          <div className="container mx-auto px-4 relative z-10">
-            <div className="max-w-4xl mx-auto text-center">
-              {/* Brand Badge */}
-              <div className="inline-flex items-center gap-2 px-4 py-2 mb-6 rounded-full bg-[hsl(var(--color-background)/0.8)] border border-[hsl(var(--color-primary)/0.2)] shadow-sm backdrop-blur-md transition-all hover:bg-[hsl(var(--color-background))]">
-                <Sparkles className="h-4 w-4 text-[hsl(var(--color-primary))]" aria-hidden="true" />
-                <span className="text-sm font-medium text-[hsl(var(--color-primary))]">
-                  {t('common.brand')}
-                </span>
-              </div>
+        <section aria-label={t('searchLabel')}>
+          <div className={`${card} flex items-center gap-2 px-3 focus-within:ring-2 focus-within:ring-[hsl(var(--color-ring))]`}>
+            <Search size={20} aria-hidden="true" className="shrink-0 text-[hsl(var(--color-muted-foreground))]" />
+            <input id="workspace-search" type="search" autoComplete="off" dir="auto"
+              aria-label={t('searchLabel')} placeholder={t('searchPlaceholder')} value={query}
+              onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') setQuery(''); }}
+              className="min-h-12 min-w-0 flex-1 bg-transparent text-base outline-none [&::-webkit-search-cancel-button]:hidden" />
+            {query && <button type="button" className="grid min-h-11 min-w-11 place-items-center" aria-label={t('clearSearch')}
+              onClick={() => setQuery('')}><X size={18} aria-hidden="true" /></button>}
+          </div>
+          {trimmedQuery && (
+            <div className="mt-3" aria-live="polite">
+              {matches.length > 0 ? toolList(matches.map(result => result.tool))
+                : <p className="p-3 text-sm text-[hsl(var(--color-muted-foreground))]">{t('noSearchResults')}</p>}
+            </div>
+          )}
+        </section>
 
-              {/* Hero Title */}
-              <h1 id="hero-title" className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold tracking-tight mb-5 sm:mb-6">
-                <span className="text-[hsl(var(--color-foreground))]">{t('home.hero.title')} </span>
-                <span className="text-gradient block mt-1 pb-2">{t('home.hero.highlight')}</span>
-              </h1>
-
-              {/* Hero Subtitle */}
-              <p className="text-base sm:text-lg text-[hsl(var(--color-muted-foreground))] mb-7 max-w-2xl mx-auto leading-relaxed">
-                {t('home.hero.subtitle')}
-              </p>
-
-              {/* CTA Buttons */}
-              <div className="flex flex-col sm:flex-row gap-3.5 justify-center items-center">
-                <Link href={`/${locale}/studio`}>
-                  <Button
-                    variant="primary"
-                    size="lg"
-                    className="h-11 px-7 text-base shadow-lg shadow-primary/25 hover:shadow-primary/40 transition-all hover:-translate-y-0.5 gap-2"
-                  >
-                    <Sparkles className="h-4 w-4" aria-hidden="true" />
-                    <span>{locale === 'ar' ? 'فتح استوديو PDF' : 'Open PDF Studio'}</span>
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-white/20 text-white leading-none">
-                      NEW
+        {!trimmedQuery && <>
+          <section aria-labelledby="categories-heading">
+            <h2 id="categories-heading" className="mb-2 text-lg font-bold">{t('categories')}</h2>
+            <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {categories.map(([category, translation, Icon]) => (
+                <li key={category}>
+                  <Link href={`/${locale}/tools/category/${category}`}
+                    className={`${card} flex h-full min-h-14 items-center gap-2 p-2.5 text-sm font-semibold [overflow-wrap:anywhere] hover:border-[hsl(var(--color-primary))]`}>
+                    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[hsl(var(--color-primary)/0.12)] text-[hsl(var(--color-primary))]">
+                      <Icon size={17} aria-hidden="true" />
                     </span>
-                  </Button>
-                </Link>
-                <Link href={`/${locale}/tools`}>
-                  <Button
-                    variant="outline"
-                    size="lg"
-                    className="h-11 px-6 text-base transition-all hover:-translate-y-0.5 gap-2 bg-[hsl(var(--color-card)/0.6)] backdrop-blur-sm"
-                  >
-                    <LayoutGrid className="h-4 w-4 text-[hsl(var(--color-muted-foreground))]" aria-hidden="true" />
-                    <span>{t('home.hero.cta')}</span>
-                  </Button>
-                </Link>
-                <div className="flex items-center gap-2 text-sm text-[hsl(var(--color-muted-foreground))] bg-[hsl(var(--color-background)/0.5)] px-4 py-2 rounded-full border border-[hsl(var(--color-border))] backdrop-blur-sm">
-                  <Lock className="h-4 w-4 text-green-500" aria-hidden="true" />
-                  <span>{t('common.footer.privacyBadge')}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
+                    <span>{categoriesT(translation)}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
 
-        {/* Features Section */}
-        <section className="py-12 relative z-20" aria-label="Features">
-          <div className="container mx-auto px-4">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {features.map((feature, index) => {
-                const Icon = feature.icon;
-                return (
-                  <Card key={index} className="p-6 text-center glass-card border-0 hover:-translate-y-1 transition-transform duration-300" hover={false}>
-                    <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-[hsl(var(--color-primary)/0.1)] mb-4 text-[hsl(var(--color-primary))]">
-                      <Icon className={`h-6 w-6 ${feature.color}`} aria-hidden="true" />
-                    </div>
-                    <h3 className="text-lg font-bold text-[hsl(var(--color-foreground))] mb-2">
-                      {t(feature.titleKey)}
-                    </h3>
-                    <p className="text-sm text-[hsl(var(--color-muted-foreground))] leading-relaxed">
-                      {t(feature.descriptionKey)}
-                    </p>
-                  </Card>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        {/* Popular Tools Section */}
-        <section className="py-16 bg-[hsl(var(--color-muted)/0.5)]" aria-labelledby="popular-tools-heading">
-          <div className="container mx-auto px-4">
-            <div className="text-center mb-10">
-              <div className="inline-flex items-center gap-2 px-3 py-1 mb-3 rounded-full bg-[hsl(var(--color-primary)/0.1)] border border-[hsl(var(--color-primary)/0.2)]">
-                <Star className="h-4 w-4 text-[hsl(var(--color-primary))]" aria-hidden="true" />
-                <span className="text-sm font-medium text-[hsl(var(--color-primary))]">
-                  {t('home.popularTools.badge')}
-                </span>
-              </div>
-              <h2 id="popular-tools-heading" className="text-3xl font-bold text-[hsl(var(--color-foreground))] mb-3">
-                {t('home.popularTools.title')}
-              </h2>
-              <p className="text-[hsl(var(--color-muted-foreground))] max-w-2xl mx-auto text-base">
-                {t('home.popularTools.description')}
-              </p>
-            </div>
-            <ToolGrid
-              tools={popularTools}
-              locale={locale}
-              localizedToolContent={localizedToolContent}
-            />
-          </div>
-        </section>
-
-        <section className="py-16" aria-labelledby="featured-tools-heading">
-          <div className="container mx-auto px-4">
-            <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 gap-4">
-              <div className="max-w-2xl">
-                <h2 id="featured-tools-heading" className="text-2xl font-bold text-[hsl(var(--color-foreground))] mb-2">
-                  {t(`home.categories.${categoryTranslationKeys['organize-manage']}`)}
-                </h2>
-                <p className="text-[hsl(var(--color-muted-foreground))] text-base">
-                  {t(`home.categoriesDescription.${categoryTranslationKeys['organize-manage']}`)}
-                </p>
-              </div>
-              <Link href={`/${locale}/tools`}>
-                <Button variant="outline" size="sm" className="group">
-                  {t('common.navigation.tools')}
-                  <ArrowRight className="ml-2 h-4 w-4 group-hover:translate-x-1 transition-transform" aria-hidden="true" />
-                </Button>
+          <section aria-labelledby="popular-heading">
+            <div className="flex items-center justify-between gap-1">
+              <h2 id="popular-heading" className="text-lg font-bold">{t('popular')}</h2>
+              <Link href={`/${locale}/tools`} className="flex min-h-11 items-center gap-1 text-sm font-semibold text-[hsl(var(--color-primary))]">
+                {t('allTools')}<ChevronRight size={16} aria-hidden="true" className="rtl:rotate-180" />
               </Link>
             </div>
-            <ToolGrid
-              tools={getToolsByCategory('organize-manage').slice(0, 8)}
-              locale={locale}
-              localizedToolContent={localizedToolContent}
-            />
-          </div>
-        </section>
+            {toolList(popular)}
+          </section>
 
-        {/* Tool Categories Section */}
-        <section className="py-16 bg-[hsl(var(--color-muted)/0.3)]" aria-labelledby="categories-heading">
-          <div className="container mx-auto px-4">
-            <div className="text-center mb-10">
-              <h2 id="categories-heading" className="text-3xl font-bold text-[hsl(var(--color-foreground))] mb-3">
-                {t('home.categoriesSection.title')}
-              </h2>
-              <p className="text-[hsl(var(--color-muted-foreground))] max-w-2xl mx-auto text-base">
-                {t('home.categoriesSection.description', { count: allTools.length })}
-              </p>
+          <section aria-labelledby="favorites-heading">
+            <h2 id="favorites-heading" className="mb-2 flex items-center gap-2 text-lg font-bold">
+              <Star size={18} aria-hidden="true" className="text-[hsl(var(--color-primary))]" />{t('favorites')}
+            </h2>
+            {favoriteTools.length ? toolList(favoriteTools) : (
+              isLoaded && <p className="text-sm text-[hsl(var(--color-muted-foreground))]">{t('noFavorites')}</p>
+            )}
+          </section>
+
+          <section aria-labelledby="recents-heading">
+            <div className="flex items-center justify-between">
+              <h2 id="recents-heading" className="text-lg font-bold">{t('recents')}</h2>
+              <Link href={`/${locale}/files`} className="flex min-h-11 items-center gap-1 text-sm font-semibold text-[hsl(var(--color-primary))]">
+                {t('navigation.files')}<ChevronRight size={16} aria-hidden="true" className="rtl:rotate-180" />
+              </Link>
             </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-5">
-              {categoryOrder.map((category) => {
-                const categoryTools = getToolsByCategory(category);
-                const Icon = categoryIcons[category];
-                const categoryName = t(`home.categories.${categoryTranslationKeys[category]}`);
-                const categoryDescription = t(`home.categoriesDescription.${categoryTranslationKeys[category]}`);
-
-                return (
-                  <Link
-                    key={category}
-                    href={`/${locale}/tools/category/${category}`}
-                    className={`group relative isolate flex min-h-32 items-center gap-4 overflow-hidden rounded-3xl bg-gradient-to-br ${categoryStyles[category]} p-5 text-white shadow-lg shadow-slate-900/10 transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-blue-400 sm:p-6`}
-                  >
-                    <span aria-hidden="true" className="pointer-events-none absolute -end-10 -top-16 h-44 w-44 rounded-full bg-white/10 blur-sm transition-transform duration-500 group-hover:scale-125" />
-                    <span aria-hidden="true" className="pointer-events-none absolute -bottom-20 start-1/4 h-36 w-36 rounded-full bg-white/10 blur-2xl" />
-                    <span className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-white/25 bg-white/20 shadow-inner backdrop-blur-sm transition-transform duration-300 group-hover:scale-110">
-                      <Icon className="h-8 w-8" aria-hidden="true" />
-                    </span>
-                    <span className="relative min-w-0 flex-1">
-                      <span className="mb-1 block text-lg font-bold leading-snug sm:text-xl">{categoryName}</span>
-                      <span className="mb-3 block line-clamp-2 text-sm leading-relaxed text-white/85">{categoryDescription}</span>
-                      <span className="inline-flex rounded-full border border-white/20 bg-white/20 px-3 py-1 text-xs font-semibold backdrop-blur-sm">
-                        {t('home.categoriesSection.toolsCount', { count: categoryTools.length })}
-                      </span>
-                    </span>
-                    <ChevronLeft aria-hidden="true" className={`relative h-6 w-6 shrink-0 opacity-80 transition-transform duration-300 group-hover:-translate-x-1 ${locale === 'ar' ? '' : 'rotate-180'}`} />
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        {/* Stats Section */}
-        <section className="py-16" aria-label="Statistics">
-          <div className="container mx-auto px-4">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-8 text-center">
-              <div className="p-4">
-                <div className="text-3xl lg:text-4xl font-bold text-gradient mb-1">
-                  {allTools.length}+
-                </div>
-                <div className="text-xs font-medium text-[hsl(var(--color-muted-foreground))] uppercase tracking-wider">
-                  {t('home.stats.pdfTools')}
-                </div>
-              </div>
-              <div className="p-4">
-                <div className="text-3xl lg:text-4xl font-bold text-gradient mb-1">
-                  100%
-                </div>
-                <div className="text-xs font-medium text-[hsl(var(--color-muted-foreground))] uppercase tracking-wider">
-                  {t('home.stats.freeToUse')}
-                </div>
-              </div>
-              <div className="p-4">
-                <div className="text-3xl lg:text-4xl font-bold text-gradient mb-1">
-                  9
-                </div>
-                <div className="text-xs font-medium text-[hsl(var(--color-muted-foreground))] uppercase tracking-wider">
-                  {t('home.stats.languages')}
-                </div>
-              </div>
-              <div className="p-4">
-                <div className="text-3xl lg:text-4xl font-bold text-gradient mb-1">
-                  0
-                </div>
-                <div className="text-xs font-medium text-[hsl(var(--color-muted-foreground))] uppercase tracking-wider">
-                  {t('home.stats.filesUploaded')}
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
+            <RecentHistory locale={locale} limit={3} />
+          </section>
+        </>}
       </main>
-
-      <Footer locale={locale} />
     </div>
   );
 }

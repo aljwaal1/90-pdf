@@ -14,6 +14,7 @@ import type {
 import { PDFErrorCode } from '@/types/pdf';
 import { BasePDFProcessor } from '../processor';
 import { loadPdfLib } from '../loader';
+import { withBasePath } from '../../utils/path';
 
 /**
  * Page size presets in points (72 points = 1 inch)
@@ -102,6 +103,31 @@ const SUPPORTED_EXTENSIONS = [
   '.tiff', '.tif', '.svg', '.heic', '.heif'
 ];
 
+
+function decodeTiff(bytes: Uint8Array): Promise<Uint8Array[]> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(withBasePath('/workers/tiff-decode.worker.js'), { type: 'module' });
+    const close = () => { clearTimeout(timeout); worker.terminate(); };
+    const timeout = setTimeout(() => {
+      close();
+      reject(new Error('TIFF decoding timed out.'));
+    }, 120_000);
+    worker.onmessage = ({ data }) => {
+      close();
+      if (data.error || !Array.isArray(data.images) || !data.images.length) {
+        reject(new Error(data.error || 'The TIFF contains no renderable pages.'));
+      } else {
+        resolve(data.images);
+      }
+    };
+    worker.onerror = () => {
+      close();
+      reject(new Error('Could not start the TIFF decoder.'));
+    };
+    try { worker.postMessage(bytes, [bytes.buffer as ArrayBuffer]); }
+    catch (error) { close(); reject(error); }
+  });
+}
 
 /**
  * Image to PDF Processor
@@ -203,7 +229,7 @@ export class ImageToPDFProcessor extends BasePDFProcessor {
       const outputFilename = this.generateOutputFilename(files);
 
       return this.createSuccessOutput(blob, outputFilename, {
-        pageCount: files.length,
+        pageCount: pdfDoc.getPageCount(),
         imageCount: files.length,
       });
 
@@ -247,6 +273,17 @@ export class ImageToPDFProcessor extends BasePDFProcessor {
     let image: Awaited<ReturnType<typeof pdfDoc.embedJpg>>;
     const fileType = file.type.toLowerCase();
     const ext = file.name.split('.').pop()?.toLowerCase() || '';
+    const isTiff = (uint8Array[0] === 0x49 && uint8Array[1] === 0x49 && uint8Array[2] === 42 && uint8Array[3] === 0) ||
+      (uint8Array[0] === 0x4d && uint8Array[1] === 0x4d && uint8Array[2] === 0 && uint8Array[3] === 42);
+    if (isTiff || fileType === 'image/tiff' || ext === 'tif' || ext === 'tiff') {
+      const images = await decodeTiff(uint8Array);
+      for (const png of images) {
+        if (this.checkCancelled()) throw new Error('Processing was cancelled.');
+        const embedded = await pdfDoc.embedPng(png);
+        this.drawImagePage(pdfDoc, embedded, options);
+      }
+      return;
+    }
 
     try {
       if (fileType === 'image/jpeg' || ext === 'jpg' || ext === 'jpeg') {
@@ -264,6 +301,14 @@ export class ImageToPDFProcessor extends BasePDFProcessor {
       image = await this.convertAndEmbedImage(pdfDoc, file, pdfLib, isSvg ? options.svgScale : 1);
     }
 
+    this.drawImagePage(pdfDoc, image, options);
+  }
+
+  private drawImagePage(
+    pdfDoc: import('pdf-lib').PDFDocument,
+    image: import('pdf-lib').PDFImage,
+    options: ImageToPDFOptions,
+  ): void {
     // Calculate page dimensions
     const { pageWidth, pageHeight } = this.calculatePageDimensions(
       image.width,

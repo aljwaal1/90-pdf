@@ -49,7 +49,7 @@ export class VectorExtractorProcessor extends BasePDFProcessor {
 
       this.updateProgress(20, 'Loading PDF document...');
       const arrayBuffer = await file.arrayBuffer();
-      const pdfDoc = await pdfjsLegacy.getDocument({ data: arrayBuffer }).promise;
+      const pdfDoc = await pdfjsLegacy.getDocument({ data: arrayBuffer, isEvalSupported: false }).promise;
       const totalPages = pdfDoc.numPages;
 
       const targetPageNum = Math.min(Math.max(1, extractOptions.pageNum || 1), totalPages);

@@ -1,46 +1,64 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Sun, Moon } from 'lucide-react';
 
-export function ThemeToggle() {
-  const [theme, setTheme] = useState<'light' | 'dark' | null>(null);
+export type ThemePreference = 'system' | 'light' | 'dark';
+const themeEvent = 'pdfcraft-theme-change';
 
+function getThemePreference(): ThemePreference {
+  try {
+    const value = window.localStorage.getItem('theme');
+    if (value === 'light' || value === 'dark') return value;
+  } catch { /* use appearance defaults */ }
+  return 'system';
+}
+
+export function useAppearance() {
+  const [preference, setPreference] = useState<ThemePreference | null>(null);
+  const [dark, setDark] = useState(false);
   useEffect(() => {
-    // Check initial state injected by script
-    const isDark = document.documentElement.classList.contains('dark');
-    setTheme(isDark ? 'dark' : 'light');
-  }, []);
-
-  const toggleTheme = () => {
-    if (theme === 'light') {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('theme', 'dark');
-      setTheme('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-      localStorage.setItem('theme', 'light');
-      setTheme('light');
+    const appearance = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : undefined;
+    function apply(value: ThemePreference) {
+      const current = value === 'dark' || (value === 'system' && Boolean(appearance?.matches));
+      document.documentElement.classList.toggle('dark', current);
+      setPreference(value);
+      setDark(current);
     }
+    const refresh = () => apply(getThemePreference());
+    const changed = (event: Event) => apply((event as CustomEvent<ThemePreference>).detail);
+    const osChanged = () => apply(getThemePreference());
+    refresh();
+    window.addEventListener(themeEvent, changed);
+    window.addEventListener('storage', refresh);
+    appearance?.addEventListener?.('change', osChanged);
+    return () => {
+      window.removeEventListener(themeEvent, changed);
+      window.removeEventListener('storage', refresh);
+      appearance?.removeEventListener?.('change', osChanged);
+    };
+  }, []);
+  const setAppearance = (value: ThemePreference) => {
+    try {
+      if (value === 'system') window.localStorage.removeItem('theme');
+      else window.localStorage.setItem('theme', value);
+    } catch { /* apply in the current window */ }
+    window.dispatchEvent(new CustomEvent(themeEvent, { detail: value }));
   };
+  return { preference, dark, setAppearance };
+}
 
-  // Render placeholder before hydrated to avoid mismatch
-  if (!theme) {
-    return <div className="h-9 w-9" aria-hidden="true" />;
-  }
-
+export function ThemeToggle() {
+  const t = useTranslations('workspace');
+  const { preference, dark, setAppearance } = useAppearance();
+  if (!preference) return <div className="size-11" aria-hidden="true" />;
+  const label = dark ? t('switchLight') : t('switchDark');
   return (
-    <button
-      onClick={toggleTheme}
-      className="flex items-center justify-center h-9 w-9 rounded-lg text-[hsl(var(--color-muted-foreground))] hover:text-[hsl(var(--color-foreground))] hover:bg-[hsl(var(--color-muted))/0.5] transition-all"
-      aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-      title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-    >
-      {theme === 'dark' ? (
-        <Sun className="h-5 w-5" aria-hidden="true" />
-      ) : (
-        <Moon className="h-5 w-5" aria-hidden="true" />
-      )}
+    <button type="button" onClick={() => setAppearance(dark ? 'light' : 'dark')}
+      className="grid size-11 place-items-center rounded-lg text-[hsl(var(--color-muted-foreground))] hover:bg-[hsl(var(--color-muted))] hover:text-[hsl(var(--color-foreground))]"
+      aria-label={label} title={label}>
+      {dark ? <Sun size={20} aria-hidden="true" /> : <Moon size={20} aria-hidden="true" />}
     </button>
   );
 }

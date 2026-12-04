@@ -210,18 +210,17 @@ export class PDFToPptxProcessor extends BasePDFProcessor {
             return this.createSuccessOutput(
                 pptxBlob,
                 outputName,
-                { format: 'pptx' }
+                { format: 'pptx', imageOnly: true }
             );
 
         } catch (error) {
-            console.error('Conversion error:', error);
-            this.terminateWorker();
-
             return this.createErrorOutput(
                 PDFErrorCode.PROCESSING_FAILED,
                 'Failed to convert PDF to PowerPoint.',
                 error instanceof Error ? error.message : 'Unknown error'
             );
+        } finally {
+            this.terminateWorker();
         }
     }
 }

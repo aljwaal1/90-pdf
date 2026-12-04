@@ -14,6 +14,7 @@ import type {
 import { PDFErrorCode } from '@/types/pdf';
 import { BasePDFProcessor } from '../processor';
 import { loadPdfjs } from '../loader';
+import { encodeMultiPageTIFF } from './pdf-to-tiff';
 
 /**
  * Supported output image formats
@@ -104,6 +105,72 @@ const FORMAT_EXTENSIONS: Record<ImageFormat, string> = {
 };
 
 
+const MAX_CANVAS_PIXELS = 16_000_000;
+const MAX_CANVAS_EDGE = 8192;
+
+function assertCanvasSize(width: number, height: number): void {
+  if (
+    !Number.isInteger(width) || !Number.isInteger(height) ||
+    width < 1 || height < 1 || width > MAX_CANVAS_EDGE ||
+    height > MAX_CANVAS_EDGE || width * height > MAX_CANVAS_PIXELS
+  ) {
+    throw new Error('Image exceeds the canvas limit. Reduce DPI or pages per image.');
+  }
+}
+
+/** Encode BITMAPINFOHEADER with padded bottom-up BGR scanlines. */
+export function encodeBMP(width: number, height: number, rgba: Uint8ClampedArray): ArrayBuffer {
+  assertCanvasSize(width, height);
+  if (rgba.length !== width * height * 4) throw new Error('Incomplete bitmap pixels.');
+  const stride = Math.ceil(width * 3 / 4) * 4;
+  const bytes = new ArrayBuffer(54 + stride * height);
+  const view = new DataView(bytes);
+  view.setUint16(0, 0x4d42, true); // BM
+  view.setUint32(2, bytes.byteLength, true);
+  view.setUint32(10, 54, true);
+  view.setUint32(14, 40, true);
+  view.setInt32(18, width, true);
+  view.setInt32(22, height, true);
+  view.setUint16(26, 1, true);
+  view.setUint16(28, 24, true);
+  view.setUint32(34, stride * height, true);
+  const buffer = new Uint8Array(bytes);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const input = (y * width + x) * 4;
+      const output = 54 + (height - y - 1) * stride + x * 3;
+      const opacity = rgba[input + 3] / 255;
+      const channel = (i: number) => Math.round(rgba[input + i] * opacity + 255 * (1 - opacity));
+      buffer[output] = channel(2);
+      buffer[output + 1] = channel(1);
+      buffer[output + 2] = channel(0);
+    }
+  }
+  return bytes;
+}
+
+async function encodeCanvas(canvas: HTMLCanvasElement, { format, scale, quality }: PDFToImageOptions): Promise<Blob> {
+  const mimeType = FORMAT_MIME_TYPES[format];
+  if (format === 'bmp') {
+    const { width, height } = canvas;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Canvas 2D context unavailable.');
+    return new Blob([encodeBMP(width, height, context.getImageData(0, 0, width, height).data)], { type: mimeType });
+  }
+  if (format === 'tiff') {
+    return new Blob([encodeMultiPageTIFF([canvas], { dpi: Math.round(scale * 72), colorMode: 'color' })], { type: mimeType });
+  }
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (!blob?.size) reject(new Error('Failed to create image blob.'));
+      // WebView falls back to PNG for unsupported encoders. Never rename that PNG.
+      else if (blob.type !== mimeType) reject(new Error(`The device cannot encode ${format.toUpperCase()} images.`));
+      else resolve(blob);
+    }, mimeType, format === 'jpg' || format === 'jpeg' || format === 'webp' ? quality : undefined);
+  });
+}
+
+
 /**
  * PDF to Image Processor
  * Converts PDF pages to images using pdfjs-dist for rendering.
@@ -123,7 +190,15 @@ export class PDFToImageProcessor extends BasePDFProcessor {
     const imageOptions: PDFToImageOptions = {
       ...DEFAULT_OPTIONS,
       ...(options as Partial<PDFToImageOptions>),
+      pageLayout: { ...DEFAULT_PAGE_LAYOUT, ...(options.pageLayout as Partial<PageLayoutOptions>) },
     };
+    const { columns, rows } = imageOptions.pageLayout;
+    if (!Object.hasOwn(FORMAT_MIME_TYPES, imageOptions.format) ||
+      !Number.isFinite(imageOptions.scale) || imageOptions.scale <= 0 ||
+      !Number.isInteger(columns) || !Number.isInteger(rows) ||
+      columns < 1 || rows < 1 || columns * rows > 36) {
+      return this.createErrorOutput(PDFErrorCode.INVALID_OPTIONS, 'Invalid image format, scale, or grid.');
+    }
 
     // Validate we have exactly 1 PDF file
     if (files.length !== 1) {
@@ -145,6 +220,7 @@ export class PDFToImageProcessor extends BasePDFProcessor {
       );
     }
 
+    let loadingTask: ReturnType<Awaited<ReturnType<typeof loadPdfjs>>['getDocument']> | undefined;
     try {
       this.updateProgress(5, 'Loading PDF library...');
 
@@ -161,13 +237,14 @@ export class PDFToImageProcessor extends BasePDFProcessor {
 
       // Load the PDF document
       const arrayBuffer = await file.arrayBuffer();
-      const pdf = await pdfjs.getDocument({ data: arrayBuffer }).promise;
+      loadingTask = pdfjs.getDocument({ data: arrayBuffer });
+      const pdf = await loadingTask.promise;
       const totalPages = pdf.numPages;
 
       // Determine which pages to convert
       const requestedPages = imageOptions.pages ?? [];
       const pagesToConvert = requestedPages.length > 0
-        ? requestedPages.filter(p => p >= 1 && p <= totalPages)
+        ? requestedPages.filter(p => Number.isInteger(p) && p >= 1 && p <= totalPages)
         : Array.from({ length: totalPages }, (_, i) => i + 1);
 
       if (pagesToConvert.length === 0) {
@@ -254,9 +331,6 @@ export class PDFToImageProcessor extends BasePDFProcessor {
           const group = pageGroups[i];
           const groupProgress = 15 + (i * progressPerGroup);
 
-          // Check if this is a single page group (cover or last incomplete group)
-          const isFullGrid = group.length === pagesPerImage;
-
           if (group.length === 1) {
             // Single page - use standard rendering
             this.updateProgress(
@@ -336,6 +410,8 @@ export class PDFToImageProcessor extends BasePDFProcessor {
         'Failed to convert PDF to images.',
         error instanceof Error ? error.message : 'Unknown error'
       );
+    } finally {
+      try { await loadingTask?.destroy?.(); } catch { /* release is best effort */ }
     }
   }
 
@@ -350,45 +426,26 @@ export class PDFToImageProcessor extends BasePDFProcessor {
     const page = await pdf.getPage(pageNum);
     const viewport = page.getViewport({ scale: options.scale });
 
-    // Create canvas
+    const width = Math.ceil(viewport.width);
+    const height = Math.ceil(viewport.height);
+    assertCanvasSize(width, height);
     const canvas = document.createElement('canvas');
-    canvas.width = viewport.width;
-    canvas.height = viewport.height;
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('Failed to get canvas context');
+    canvas.width = width;
+    canvas.height = height;
+    try {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Failed to get canvas context.');
+      await page.render({
+        canvasContext: ctx,
+        viewport,
+        background: options.backgroundColor,
+      }).promise;
+      return await encodeCanvas(canvas, options);
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+      page.cleanup?.();
     }
-
-    // Fill background
-    ctx.fillStyle = options.backgroundColor;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // Render PDF page to canvas
-    await page.render({
-      canvasContext: ctx,
-      viewport: viewport,
-    }).promise;
-
-    // Convert canvas to blob
-    const mimeType = FORMAT_MIME_TYPES[options.format];
-    const quality = ['jpg', 'jpeg', 'webp'].includes(options.format)
-      ? options.quality
-      : undefined;
-
-    return new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (blob) => {
-          if (blob) {
-            resolve(blob);
-          } else {
-            reject(new Error('Failed to create image blob'));
-          }
-        },
-        mimeType,
-        quality
-      );
-    });
   }
 
   /**
@@ -410,74 +467,45 @@ export class PDFToImageProcessor extends BasePDFProcessor {
       pages.push({ page, viewport });
     }
 
-    // Calculate cell dimensions (use the largest page dimensions)
-    let maxCellWidth = 0;
-    let maxCellHeight = 0;
-    for (const { viewport } of pages) {
-      maxCellWidth = Math.max(maxCellWidth, viewport.width);
-      maxCellHeight = Math.max(maxCellHeight, viewport.height);
-    }
+    const cellWidth = Math.ceil(Math.max(...pages.map(({ viewport }) => viewport.width)));
+    const cellHeight = Math.ceil(Math.max(...pages.map(({ viewport }) => viewport.height)));
+    const canvasWidth = cellWidth * columns;
+    const canvasHeight = cellHeight * rows;
+    assertCanvasSize(canvasWidth, canvasHeight);
 
-    // Calculate total canvas dimensions
-    const canvasWidth = maxCellWidth * columns;
-    const canvasHeight = maxCellHeight * rows;
-
-    // Create combined canvas
     const canvas = document.createElement('canvas');
     canvas.width = canvasWidth;
     canvas.height = canvasHeight;
+    const pageCanvas = document.createElement('canvas');
+    try {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Failed to get canvas context.');
+      ctx.fillStyle = options.backgroundColor;
+      ctx.fillRect(0, 0, canvasWidth, canvasHeight);
 
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('Failed to get canvas context');
+      // PDF.js paints the entire render canvas background. Rendering all pages
+      // directly onto the grid would erase earlier cells on every iteration.
+      for (let i = 0; i < pages.length; i++) {
+        const { page, viewport } = pages[i];
+        pageCanvas.width = Math.ceil(viewport.width);
+        pageCanvas.height = Math.ceil(viewport.height);
+        const pageCtx = pageCanvas.getContext('2d');
+        if (!pageCtx) throw new Error('Failed to get page canvas context.');
+        await page.render({
+          canvasContext: pageCtx,
+          viewport: page.getViewport({ scale: options.scale }),
+          background: options.backgroundColor,
+        }).promise;
+        const x = (i % columns) * cellWidth + Math.floor((cellWidth - pageCanvas.width) / 2);
+        const y = Math.floor(i / columns) * cellHeight + Math.floor((cellHeight - pageCanvas.height) / 2);
+        ctx.drawImage(pageCanvas, x, y);
+      }
+      return await encodeCanvas(canvas, options);
+    } finally {
+      for (const { page } of pages) page.cleanup?.();
+      pageCanvas.width = pageCanvas.height = 0;
+      canvas.width = canvas.height = 0;
     }
-
-    // Fill background
-    ctx.fillStyle = options.backgroundColor;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // Render each page in its grid position
-    for (let i = 0; i < pages.length; i++) {
-      const { page, viewport } = pages[i];
-
-      // Calculate grid position
-      const col = i % columns;
-      const row = Math.floor(i / columns);
-
-      // Calculate offset within the cell (center the page)
-      const cellX = col * maxCellWidth;
-      const cellY = row * maxCellHeight;
-      const xOffset = cellX + (maxCellWidth - viewport.width) / 2;
-      const yOffset = cellY + (maxCellHeight - viewport.height) / 2;
-
-      ctx.save();
-      ctx.translate(xOffset, yOffset);
-      await page.render({
-        canvasContext: ctx,
-        viewport: page.getViewport({ scale: options.scale }),
-      }).promise;
-      ctx.restore();
-    }
-
-    // Convert canvas to blob
-    const mimeType = FORMAT_MIME_TYPES[options.format];
-    const quality = ['jpg', 'jpeg', 'webp'].includes(options.format)
-      ? options.quality
-      : undefined;
-
-    return new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (blob) => {
-          if (blob) {
-            resolve(blob);
-          } else {
-            reject(new Error('Failed to create image blob'));
-          }
-        },
-        mimeType,
-        quality
-      );
-    });
   }
 }
 

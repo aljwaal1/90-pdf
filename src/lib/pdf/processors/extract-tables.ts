@@ -13,6 +13,7 @@ import type {
 import { PDFErrorCode } from '@/types/pdf';
 import { BasePDFProcessor } from '../processor';
 import { loadPdfjs } from '../loader';
+import { readFileAsUint8Array } from './ocr';
 
 /**
  * Output format for extracted tables
@@ -260,27 +261,20 @@ function tablesToMarkdown(tables: DetectedTable[], includePageNumbers: boolean):
  * Convert tables to CSV
  */
 function tablesToCsv(tables: DetectedTable[], includePageNumbers: boolean): string {
-    let output = '';
-
-    tables.forEach((table, index) => {
-        if (includePageNumbers) {
-            output += `# Table ${index + 1} (Page ${table.pageNumber})\n`;
-        }
-
-        for (const row of table.rows) {
-            output += row.map(cell => {
-                // Escape quotes and wrap in quotes if contains comma
-                const escaped = cell.replace(/"/g, '""');
-                return escaped.includes(',') || escaped.includes('\n')
-                    ? `"${escaped}"`
-                    : escaped;
-            }).join(',') + '\n';
-        }
-
-        output += '\n';
+    function cellValue(cell: string): string {
+        const numeric = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/u.test(cell.trim());
+        // Quotes alone do not stop spreadsheet apps treating a cell as a formula.
+        const safe = /^[\s\uFEFF]*[=+@-]/u.test(cell) && !numeric ? `'${cell}` : cell;
+        return /[",\r\n]/u.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+    }
+    const sections = tables.map((table, index) => {
+        const cells = table.rows[0].map((_, column) => column)
+            .filter(column => table.rows.some(row => row[column]?.trim()));
+        const rows = table.rows.map(row => cells.map(column => cellValue(row[column] || '')).join(','));
+        if (includePageNumbers) rows.unshift(cellValue(`Table ${index + 1} (Page ${table.pageNumber})`));
+        return rows.join('\r\n');
     });
-
-    return output;
+    return `\uFEFF${sections.join('\r\n\r\n')}\r\n`;
 }
 
 /**
@@ -314,6 +308,7 @@ export class ExtractTablesProcessor extends BasePDFProcessor {
 
         const file = files[0];
 
+        let loadingTask: ReturnType<Awaited<ReturnType<typeof loadPdfjs>>['getDocument']> | undefined;
         try {
             this.updateProgress(5, 'Loading PDF library...');
 
@@ -323,10 +318,10 @@ export class ExtractTablesProcessor extends BasePDFProcessor {
             this.updateProgress(10, 'Loading PDF file...');
 
             // Read file as ArrayBuffer
-            const arrayBuffer = await file.arrayBuffer();
+            const arrayBuffer = await readFileAsUint8Array(file);
 
             // Load PDF with pdf.js
-            const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
+            loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
             const pdfDoc = await loadingTask.promise;
 
             const totalPages = pdfDoc.numPages;
@@ -342,6 +337,9 @@ export class ExtractTablesProcessor extends BasePDFProcessor {
 
             // Parse page range
             const pagesToProcess = parsePageRange(extractOptions.pageRange || '', totalPages);
+            if (!pagesToProcess.length) {
+                return this.createErrorOutput(PDFErrorCode.INVALID_PAGE_RANGE, 'No valid pages in the requested range.');
+            }
 
             this.updateProgress(15, 'Extracting tables...');
 
@@ -360,12 +358,12 @@ export class ExtractTablesProcessor extends BasePDFProcessor {
                 const progress = 15 + ((i / pagesToProcess.length) * 70);
                 this.updateProgress(progress, `Analyzing page ${pageNum}...`);
 
+                const page = await pdfDoc.getPage(pageNum);
                 try {
-                    const page = await pdfDoc.getPage(pageNum);
                     const textContent = await page.getTextContent();
 
                     const textItems: TextItem[] = textContent.items
-                        .filter((item: any) => 'str' in item)
+                        .filter((item: any) => 'str' in item && item.str.trim())
                         .map((item: any) => ({
                             str: item.str,
                             transform: item.transform,
@@ -381,8 +379,8 @@ export class ExtractTablesProcessor extends BasePDFProcessor {
                     );
 
                     allTables.push(...tables);
-                } catch (pageError) {
-                    console.warn(`Failed to process page ${pageNum}:`, pageError);
+                } finally {
+                    page.cleanup?.();
                 }
             }
 
@@ -451,6 +449,8 @@ export class ExtractTablesProcessor extends BasePDFProcessor {
                 'Failed to extract tables from PDF.',
                 error instanceof Error ? error.message : 'Unknown error'
             );
+        } finally {
+            try { await loadingTask?.destroy?.(); } catch { /* release is best effort */ }
         }
     }
 

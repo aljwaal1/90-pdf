@@ -1,14 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import React from 'react';
+import { PDFDocument } from 'pdf-lib';
 import { PDFStudio } from '@/components/studio/PDFStudio';
 import * as tauriBridge from '@/lib/tauri-bridge';
+import { takeStudioToolFile } from '@/components/studio/studio-transfer';
 import * as studioProcessors from '@/components/studio/studio-processors';
 
+const { push } = vi.hoisted(() => ({ push: vi.fn() }));
 // Mock next/navigation
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
-    push: vi.fn(),
+    push,
     replace: vi.fn(),
     prefetch: vi.fn(),
   }),
@@ -36,6 +39,11 @@ vi.mock('@/lib/utils/path', () => ({
 // Mock tauri-bridge
 vi.mock('@/lib/tauri-bridge', () => ({
   isTauri: vi.fn(() => false),
+  isAndroidTauri: vi.fn(() => false),
+  pickAndroidFiles: vi.fn(),
+  saveBlobFileDetailed: vi.fn().mockResolvedValue({status: "saved", destination: "mock.pdf"}),
+  openSavedFile: vi.fn(),
+  shareSavedFiles: vi.fn(),
   saveBlobFile: vi.fn().mockResolvedValue(true),
   getSystemPrinters: vi.fn().mockResolvedValue([]),
   printPdfFile: vi.fn().mockResolvedValue(true),
@@ -98,8 +106,8 @@ describe('PDFStudio Component', () => {
     expect(screen.getByText('my-invoice.pdf')).toBeInTheDocument();
 
     // Undo and Redo buttons exist and disabled initially
-    const undoBtn = screen.getByLabelText('Undo');
-    const redoBtn = screen.getByLabelText('Redo');
+    const undoBtn = screen.getByLabelText('تراجع');
+    const redoBtn = screen.getByLabelText('إعادة');
     expect(undoBtn).toBeDisabled();
     expect(redoBtn).toBeDisabled();
 
@@ -168,7 +176,7 @@ describe('PDFStudio Component', () => {
     });
 
     // Undo button should now be enabled
-    const undoBtn = screen.getByLabelText('Undo');
+    const undoBtn = screen.getByLabelText('تراجع');
     await waitFor(() => {
       expect(undoBtn).not.toBeDisabled();
     });
@@ -177,7 +185,7 @@ describe('PDFStudio Component', () => {
     fireEvent.click(undoBtn);
 
     // Redo button should now be enabled
-    const redoBtn = screen.getByLabelText('Redo');
+    const redoBtn = screen.getByLabelText('إعادة');
     await waitFor(() => {
       expect(redoBtn).not.toBeDisabled();
     });
@@ -187,7 +195,7 @@ describe('PDFStudio Component', () => {
     fireEvent.click(exportBtn);
 
     await waitFor(() => {
-      expect(tauriBridge.saveBlobFile).toHaveBeenCalled();
+      expect(tauriBridge.saveBlobFileDetailed).toHaveBeenCalled();
     });
   });
 
@@ -228,7 +236,7 @@ describe('PDFStudio Component', () => {
 
     await waitFor(() => {
       expect(studioProcessors.executeStudioExport).toHaveBeenCalled();
-      expect(tauriBridge.saveBlobFile).toHaveBeenCalledWith(
+      expect(tauriBridge.saveBlobFileDetailed).toHaveBeenCalledWith(
         mockExportBlob,
         'sample_converted.docx'
       );
@@ -327,7 +335,7 @@ describe('PDFStudio Component', () => {
     });
 
     // Currently active viewer iframe should be the first document
-    expect(screen.getByTitle('contract_part1.pdf')).toBeInTheDocument();
+    expect(await screen.findByTitle('contract_part1.pdf')).toBeInTheDocument();
 
     // Click the second tab to switch active document
     const tab2 = screen.getByText('contract_part2.pdf');
@@ -394,6 +402,79 @@ describe('PDFStudio Component', () => {
     expect(screen.getByText(/عدد الصفحات في الورقة/i)).toBeInTheDocument();
     expect(screen.getByText('2-Up')).toBeInTheDocument();
     expect(screen.getByText('4-Up')).toBeInTheDocument();
+  });
+
+  it('passes current PDF to the dedicated tool without calling a mismatched processor', async () => {
+    const file = createDummyPdfFile('فاتورة.pdf');
+    const { unmount } = render(<PDFStudio locale="en" initialFile={file} />);
+    const search = screen.getByTestId('studio-tool-search');
+    fireEvent.change(search, { target: { value: 'split' } });
+    fireEvent.click(screen.getByTestId('tool-item-split-pdf'));
+    fireEvent.click(screen.getByRole('button', { name: /Open View/ }));
+    expect(push).toHaveBeenCalledWith('/en/tools/split-pdf');
+    expect(studioProcessors.executeStudioOperation).not.toHaveBeenCalled();
+    const transferred = takeStudioToolFile('split-pdf');
+    expect(transferred?.name).toBe(file.name);
+    expect(transferred?.size).toBe(file.size);
+    unmount();
+    render(<PDFStudio locale="en" />);
+    expect(await screen.findByTitle(file.name)).toBeInTheDocument();
+  });
+
+  it('serializes save dialogs and retains a cancelled output for retry', async () => {
+    const save = vi.mocked(tauriBridge.saveBlobFileDetailed);
+    let resolve!: (value: {status: 'cancelled'}) => void;
+    save.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    render(<PDFStudio locale="en" initialFile={createDummyPdfFile('original.pdf')} />);
+    const button = screen.getByRole('button', { name: 'Save & Export' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    resolve({status: 'cancelled'});
+    const retry = await screen.findByRole('button', { name: 'Retry save' });
+    await waitFor(() => expect(retry).not.toBeDisabled());
+    expect(screen.getByText(/original_edited.pdf/)).toBeInTheDocument();
+    fireEvent.click(retry);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry save' })).not.toBeInTheDocument());
+  });
+
+  it('saves the PDF.js form and annotation snapshot rather than the pre-edit blob', async () => {
+    const source = await PDFDocument.create();
+    const page = source.addPage([280, 400]);
+    const field = source.getForm().createTextField('name');
+    field.addToPage(page, { x: 20, y: 120, width: 180, height: 24 });
+    const file = new File([new Uint8Array(await source.save())], 'form.pdf', { type: 'application/pdf' });
+    field.setText('Updated from preview');
+    const edit = new Uint8Array(await source.save());
+    const snapshot = vi.fn().mockResolvedValue(edit);
+    render(<PDFStudio locale="en" initialFile={file} />);
+    const iframe = (await screen.findByTitle('form.pdf')) as HTMLIFrameElement;
+    Object.assign(iframe.contentWindow!, { PDFViewerApplication: { pdfDocument: {
+      numPages: 1, annotationStorage: { size: 1 }, saveDocument: snapshot,
+    } } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Export' }));
+    await waitFor(() => expect(tauriBridge.saveBlobFileDetailed).toHaveBeenCalled());
+    expect(snapshot).toHaveBeenCalledTimes(1);
+    const [saved, name] = vi.mocked(tauriBridge.saveBlobFileDetailed).mock.lastCall!;
+    expect(name).toBe('form_edited.pdf');
+    const bytes = await new Promise<ArrayBuffer>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.readAsArrayBuffer(saved as Blob);
+    });
+    expect((await PDFDocument.load(bytes)).getForm().getTextField('name').getText()).toBe('Updated from preview');
+  });
+
+  it('uses the Android picker once and does not reopen a WebView picker after cancellation', async () => {
+    vi.mocked(tauriBridge.isAndroidTauri).mockReturnValueOnce(true);
+    vi.mocked(tauriBridge.pickAndroidFiles).mockResolvedValueOnce([]);
+    const { container } = render(<PDFStudio locale="en" />);
+    const htmlPicker = vi.spyOn(container.querySelector<HTMLInputElement>('input[type="file"]')!, 'click');
+    fireEvent.click(screen.getByRole('button', { name: /Select PDF Files/i }));
+    await waitFor(() => expect(tauriBridge.pickAndroidFiles).toHaveBeenCalledTimes(1));
+    expect(htmlPicker).not.toHaveBeenCalled();
+    expect(screen.getByText('Import PDF to Launch Studio Workspace')).toBeInTheDocument();
   });
 });
 

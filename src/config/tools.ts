@@ -20,6 +20,54 @@ const LARGE_FILE_SIZE = Infinity; // No limit
  * - At least 2 related tools
  */
 export const tools: Tool[] = [
+  {
+    id: 'pdf-to-html',
+    slug: 'pdf-to-html',
+    icon: 'code',
+    category: 'convert-from-pdf',
+    acceptedFormats: ['.pdf'],
+    outputFormat: 'html',
+    maxFileSize: 64 * 1024 * 1024,
+    maxFiles: 1,
+    features: ['local-processing', 'structured-text'],
+    relatedTools: ['ocr-pdf', 'pdf-to-json'],
+  },
+  {
+    id: 'pdf-to-txt',
+    slug: 'pdf-to-txt',
+    icon: 'file-text',
+    category: 'convert-from-pdf',
+    acceptedFormats: ['.pdf'],
+    outputFormat: 'txt',
+    maxFileSize: 64 * 1024 * 1024,
+    maxFiles: 1,
+    features: ['local-processing', 'structured-text'],
+    relatedTools: ['ocr-pdf', 'pdf-to-json'],
+  },
+  {
+    id: 'pdf-to-csv',
+    slug: 'pdf-to-csv',
+    icon: 'table',
+    category: 'convert-from-pdf',
+    acceptedFormats: ['.pdf'],
+    outputFormat: 'csv',
+    maxFileSize: 64 * 1024 * 1024,
+    maxFiles: 1,
+    features: ['local-processing', 'structured-text'],
+    relatedTools: ['ocr-pdf', 'pdf-to-json'],
+  },
+  {
+    id: 'html-to-pdf',
+    slug: 'html-to-pdf',
+    icon: 'file-type',
+    category: 'convert-to-pdf',
+    acceptedFormats: ['.html', '.htm'],
+    outputFormat: 'pdf',
+    maxFileSize: 64 * 1024 * 1024,
+    maxFiles: 1,
+    features: ['local-processing', 'structured-text'],
+    relatedTools: ['ocr-pdf', 'pdf-to-json'],
+  },
   // ==================== ORGANIZE & MANAGE ====================
   {
     id: 'pdf-multi-tool',
@@ -683,7 +731,7 @@ export const tools: Tool[] = [
     outputFormat: 'pptx',
     maxFileSize: DEFAULT_MAX_FILE_SIZE,
     maxFiles: 1,
-    features: ['preserve-layout', 'editable-slides', 'high-quality-images'],
+    features: ['preserve-layout', 'image-based-slides', 'high-quality-images'],
     relatedTools: ['pdf-to-docx', 'pdf-to-excel', 'pdf-to-jpg'],
   },
   {

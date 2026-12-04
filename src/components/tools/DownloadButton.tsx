@@ -1,13 +1,15 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import { Button, type ButtonProps } from '../ui/Button';
 import { addRecentFile } from '@/lib/storage/recent-files';
 import { useToolContext } from '@/lib/contexts/ToolContext';
 import { sanitizeFilename } from '@/lib/utils/sanitize';
-import { isTauri, saveBlobFile } from '@/lib/tauri-bridge';
+import { isAndroidTauri, isTauri, openSavedFile, saveBlobFileDetailed, shareSavedFiles } from '@/lib/tauri-bridge';
 import { recordToolError } from '@/lib/diagnostics';
+
+const FilePreview = lazy(async () => ({ default: (await import('./FilePreview')).FilePreview }));
 
 export interface DownloadButtonProps extends Omit<ButtonProps, 'onClick' | 'children'> {
   /** Blob data to download */
@@ -67,6 +69,11 @@ export const DownloadButton: React.FC<DownloadButtonProps> = ({
   ...buttonProps
 }) => {
   const t = useTranslations('common');
+  const ar = useLocale() === 'ar';
+  const [saved, setSaved] = useState<{ file: Blob; name: string; uri: string } | null>(null);
+  const isPicking = useRef(false);
+  const actionLock = useRef(false);
+  const previewDialog = useRef<HTMLDialogElement>(null);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -80,7 +87,7 @@ export const DownloadButton: React.FC<DownloadButtonProps> = ({
 
   // Create blob URL when file changes
   useEffect(() => {
-    if (file) {
+    if (file && !isTauri()) {
       const url = URL.createObjectURL(file);
       setBlobUrl(url);
       
@@ -93,82 +100,68 @@ export const DownloadButton: React.FC<DownloadButtonProps> = ({
     }
   }, [file]);
 
-  /**
-   * Handle download click
-   */
-  const handleDownload = useCallback(async () => {
-    if (!file || isDownloading) return;
+  useEffect(() => {
+    if (previewOpen) previewDialog.current?.showModal();
+  }, [previewOpen]);
 
+  const handleDownload = useCallback(async () => {
+    if (!file?.size || isPicking.current) return;
+    isPicking.current = true;
     setIsDownloading(true);
     setSaveMessage(null);
-    onDownloadStart?.();
-
-    // Sanitize filename to prevent path traversal
-    const safeFilename = sanitizeFilename(filename, 'download.pdf');
-
-    // Desktop (Tauri) environment: prompt native Save File dialog and write directly to disk
-    if (isTauri()) {
-      try {
-        const saved = await saveBlobFile(file, safeFilename);
-        if (saved) {
-          setSaveMessage('Saved successfully. You can find the file in the folder you selected. / تم الحفظ في المجلد الذي اخترته.');
+    const safeFilename = sanitizeFilename(filename, 'download');
+    try {
+      onDownloadStart?.();
+      if (isTauri()) {
+        const result = await saveBlobFileDetailed(file, safeFilename);
+        if (result.status === 'saved') {
+          setSaved({ file, name: filename, uri: result.destination });
+          setSaveMessage(ar ? 'تم حفظ الملف في الموقع الذي اخترته.' : 'Saved to the selected location.');
+          if (toolSlug) addRecentFile(safeFilename, file.size, toolSlug, toolName);
           onDownloadComplete?.();
-          if (toolSlug) {
-            addRecentFile(safeFilename, file.size, toolSlug, toolName);
-          }
+        } else if (result.status === 'cancelled') {
+          setSaveMessage(ar ? 'تم إلغاء الحفظ.' : 'Save cancelled.');
         } else {
-          setSaveMessage('Save cancelled / تم إلغاء الحفظ');
+          setSaveMessage(ar ? 'تم طلب التنزيل.' : 'Download requested.');
         }
-      } catch (error) {
-        setSaveMessage('Save failed. Please try another folder. / تعذر الحفظ، اختر مجلدًا آخر.');
-        recordToolError(toolSlug || 'download', 'save', error);
-        console.error('Failed to save file in app:', error);
-      } finally {
-        setIsDownloading(false);
+      } else if (blobUrl) {
+        const downloadUrl = autoRevoke ? URL.createObjectURL(file) : blobUrl;
+        const link = document.createElement('a');
+        link.href = downloadUrl;
+        link.download = safeFilename;
+        link.hidden = true;
+        document.body.appendChild(link);
+        try { link.click(); } finally {
+          link.remove();
+          if (autoRevoke) window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+        }
+        setSaveMessage(ar ? 'تم طلب التنزيل؛ تحقق من تنزيلات المتصفح.' : 'Download requested. Check your browser downloads.');
       }
-      return;
-    }
-
-    if (!blobUrl) {
+    } catch (error) {
+      setSaveMessage(ar ? 'تعذّر الحفظ. جرّب موقعًا آخر.' : 'Could not save. Try another location.');
+      recordToolError(toolSlug || 'download', 'save', error instanceof Error ? error.name : 'SaveError');
+    } finally {
+      isPicking.current = false;
       setIsDownloading(false);
-      return;
     }
+  }, [ar, file, blobUrl, filename, autoRevoke, onDownloadStart, onDownloadComplete, toolSlug, toolName]);
 
-    // Create a temporary anchor element
-    const link = document.createElement('a');
-    link.href = blobUrl;
-    link.download = safeFilename;
-    link.style.display = 'none';
-    
-    // Append to body, click, and remove
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
-    // Revoke the blob URL after a short delay to ensure download starts
-    if (autoRevoke) {
-      setTimeout(() => {
-        URL.revokeObjectURL(blobUrl);
-        setBlobUrl(null);
-        
-        // Recreate URL for potential re-download
-        if (file) {
-          const newUrl = URL.createObjectURL(file);
-          setBlobUrl(newUrl);
-        }
-      }, 100);
+  const nativeResult = saved && saved.file === file && saved.name === filename && isAndroidTauri() ? saved.uri : null;
+  const launch = async (action: 'open' | 'share') => {
+    if (!nativeResult || actionLock.current) return;
+    actionLock.current = true;
+    try {
+      if (action === 'open') await openSavedFile(nativeResult);
+      else await shareSavedFiles([nativeResult]);
+    } catch {
+      setSaveMessage(ar ? 'تعذّر فتح قائمة التطبيقات.' : 'Could not open the app chooser.');
+    } finally {
+      actionLock.current = false;
     }
-
-    setSaveMessage('Download requested. Check your browser downloads. / تم طلب التنزيل؛ تحقق من تنزيلات المتصفح.');
-    // The browser does not expose confirmation of successful disk writes.
-    // Reset button state, but do not claim the file was saved.
-    setTimeout(() => {
-      setIsDownloading(false);
-    }, 500);
-  }, [file, blobUrl, filename, isDownloading, autoRevoke, onDownloadStart, onDownloadComplete, toolSlug, toolName]);
+  };
 
   // Determine if button should be disabled
-  const isDisabled = disabled || !file || (!isTauri() && !blobUrl);
+  const isDisabled = disabled || !file?.size || (!isTauri() && !blobUrl);
 
   // Build button text
   const buttonText = label || t('buttons.download');
@@ -209,20 +202,33 @@ export const DownloadButton: React.FC<DownloadButtonProps> = ({
         {fileSizeText}
       </span>
     </Button>
-    {canPreview && blobUrl && (
-      <a href={blobUrl} onClick={(e) => { e.preventDefault(); setPreviewOpen(true); }} className="text-sm underline text-[hsl(var(--color-primary))] cursor-pointer" aria-label="Preview generated PDF">
-        معاينة وفتح PDF / Preview PDF
-      </a>
-    )}
+    <div className="flex flex-wrap gap-3 text-sm text-[hsl(var(--color-primary))]">
+      {canPreview && (
+        <a href={blobUrl ?? '#pdf-preview'} onClick={(event) => {
+          event.preventDefault();
+          setPreviewOpen(true);
+        }} className="inline-flex min-h-11 items-center underline">
+          {ar ? 'معاينة PDF' : 'Preview PDF'}
+        </a>
+      )}
+      {nativeResult && <>
+        <button type="button" className="min-h-11 underline" onClick={() => void launch('open')}>{ar ? 'فتح الملف' : 'Open file'}</button>
+        <button type="button" className="min-h-11 underline" onClick={() => void launch('share')}>{ar ? 'مشاركة الملف' : 'Share file'}</button>
+      </>}
+    </div>
     {saveMessage && <p role="status" className="text-xs text-[hsl(var(--color-muted-foreground))]">{saveMessage}</p>}
-    {previewOpen && blobUrl && (
-      <div role="dialog" aria-label="PDF preview" className="fixed inset-0 z-[100] bg-black/80 flex flex-col p-3 sm:p-8">
-        <div className="flex items-center justify-between bg-white rounded-t-lg p-3 gap-3">
-          <span className="text-sm text-black truncate">{filename}</span>
-          <button type="button" onClick={() => setPreviewOpen(false)} className="text-black font-semibold px-3 py-1 border rounded" aria-label="Close PDF preview">إغلاق / Close</button>
+    {previewOpen && file && (
+      <dialog ref={previewDialog} aria-label={ar ? 'معاينة PDF' : 'PDF preview'}
+        onClose={() => setPreviewOpen(false)}
+        className="m-auto w-[min(94vw,64rem)] max-h-[90dvh] rounded-xl bg-[hsl(var(--color-background))] text-[hsl(var(--color-foreground))] p-3 backdrop:bg-black/70">
+        <div className="flex items-center justify-between gap-3 pb-3">
+          <span dir="auto" className="truncate text-sm">{filename}</span>
+          <button autoFocus type="button" onClick={() => previewDialog.current?.close()} className="min-h-11 rounded border px-3">{ar ? 'إغلاق' : 'Close'}</button>
         </div>
-        <iframe src={blobUrl} title={`Preview ${filename}`} className="flex-1 w-full bg-white rounded-b-lg" />
-      </div>
+        <Suspense fallback={<p role="status">{ar ? 'جارٍ تحميل المعاينة…' : 'Loading preview…'}</p>}>
+          <FilePreview file={file} filename={filename} />
+        </Suspense>
+      </dialog>
     )}
     </div>
   );

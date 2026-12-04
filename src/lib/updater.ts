@@ -7,7 +7,7 @@ import {
   UpdateSettings,
 } from '@/types/updater';
 
-export const GITHUB_REPO = 'PDFCraftTool/pdfcraft';
+export const GITHUB_REPO = 'aljwaal1/90-pdf';
 export const DEFAULT_CURRENT_VERSION =
   process.env.NEXT_PUBLIC_APP_VERSION || '0.1.0';
 
@@ -43,6 +43,14 @@ export function compareVersions(
   releasePublishedAt?: string
 ): boolean {
   if (!latestVersion) return false;
+  const androidTag = /^android-([a-f0-9]{40})$/i.exec(latestVersion);
+  if (androidTag) {
+    const buildSha = process.env.NEXT_PUBLIC_BUILD_SHA;
+    if (latestVersion === currentVersion || androidTag[1].toLowerCase() === buildSha?.toLowerCase()) return false;
+    const built = Date.parse(process.env.NEXT_PUBLIC_BUILD_DATE || '');
+    const published = Date.parse(releasePublishedAt || '');
+    return Number.isFinite(built) && Number.isFinite(published) && published > built;
+  }
   if (!currentVersion) return true;
 
   const cur = parseVersionParts(currentVersion);
@@ -90,6 +98,8 @@ export function compareVersions(
 export function categorizeAsset(filename: string): AssetPlatformType {
   const lower = filename.toLowerCase();
 
+  if (lower.endsWith('.apk')) return 'android-apk';
+
   if (lower.includes('portable') && lower.endsWith('.zip')) {
     return 'windows-portable';
   }
@@ -119,6 +129,8 @@ export function detectPlatform(): HostPlatform {
 
   const userAgent = (navigator.userAgent || '').toLowerCase();
   const platform = (navigator.platform || '').toLowerCase();
+
+  if (userAgent.includes('android')) return 'android';
 
   if (userAgent.includes('win') || platform.includes('win')) {
     return 'windows';
@@ -151,6 +163,9 @@ export function matchPlatformAssets(
   let secondary: ReleaseAsset | undefined;
 
   switch (platform) {
+    case 'android':
+      primary = validAssets.find(asset => asset.platformType === 'android-apk');
+      break;
     case 'windows':
       primary = validAssets.find((a) => a.platformType === 'windows-portable') ||
                 validAssets.find((a) => a.platformType === 'windows-installer');
@@ -296,65 +311,51 @@ export function snoozeUpdateInSession(version: string): void {
   }
 }
 
-export const GITHUB_RELEASE_ENDPOINTS = [
-  `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`,
-  `https://gh-proxy.com/https://api.github.com/repos/${GITHUB_REPO}/releases/latest`,
-  `https://mirror.ghproxy.com/https://api.github.com/repos/${GITHUB_REPO}/releases/latest`,
-];
+const releaseHub = `https://github.com/${GITHUB_REPO}/releases`;
+export const GITHUB_RELEASE_ENDPOINTS = [`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`];
 
-/**
- * Fetches the latest release with multi-endpoint failover.
- * Tries official GitHub API first, falling back to mirror endpoints for global & domestic reliability.
- */
+function officialReleasePath(value: unknown, prefix: string): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  try {
+    const url = new URL(value);
+    if (url.origin === 'https://github.com' && !url.username && !url.password &&
+        url.pathname.startsWith(`/${GITHUB_REPO}/releases/${prefix}/`)) return url.toString();
+  } catch { /* not a GitHub release URL */ }
+  return undefined;
+}
+
+/** Never fetch release metadata or installers from third-party mirrors. */
 export async function fetchLatestRelease(): Promise<ReleaseInfo> {
-  let lastError: Error | null = null;
-
-  for (const endpoint of GITHUB_RELEASE_ENDPOINTS) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3500);
-
-    try {
-      const response = await fetch(endpoint, {
-        headers: {
-          Accept: 'application/vnd.github.v3+json',
-        },
-        signal: controller.signal,
-      });
-
-      if (!response.ok) {
-        throw new Error(`API returned HTTP ${response.status}: ${response.statusText}`);
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 5000);
+  try {
+    const response = await fetch(GITHUB_RELEASE_ENDPOINTS[0], {
+      headers: { Accept: 'application/vnd.github+json' },
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error('Unable to verify the latest release');
+    const data = await response.json();
+    if (typeof data.tag_name !== 'string' || !data.tag_name) throw new Error('Invalid release metadata');
+    const assets: ReleaseAsset[] = [];
+    if (Array.isArray(data.assets)) {
+      for (const asset of data.assets) {
+        const url = officialReleasePath(asset?.browser_download_url, 'download');
+        if (!url || typeof asset?.name !== 'string' || !Number.isSafeInteger(asset?.size) || asset.size <= 0) continue;
+        assets.push({ name: asset.name, downloadUrl: url, size: asset.size,
+          platformType: categorizeAsset(asset.name), browserDownloadUrl: url });
       }
-
-      const data = await response.json();
-
-      const assets: ReleaseAsset[] = Array.isArray(data.assets)
-        ? data.assets.map((asset: { name: string; size: number; browser_download_url: string }) => ({
-            name: asset.name,
-            downloadUrl: asset.browser_download_url,
-            size: asset.size,
-            platformType: categorizeAsset(asset.name),
-            browserDownloadUrl: asset.browser_download_url,
-            mirrorDownloadUrl: `https://gh-proxy.com/${asset.browser_download_url}`,
-          }))
-        : [];
-
-      return {
-        tag: data.tag_name || '',
-        name: data.name || data.tag_name || '',
-        publishedAt: data.published_at || '',
-        htmlUrl: data.html_url || `https://github.com/${GITHUB_REPO}/releases`,
-        body: data.body || '',
-        assets,
-      };
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
-      console.warn(`[Updater] Endpoint failed (${endpoint}):`, lastError.message);
-    } finally {
-      clearTimeout(timeoutId);
     }
+    return {
+      tag: data.tag_name,
+      name: typeof data.name === 'string' ? data.name : data.tag_name,
+      publishedAt: typeof data.published_at === 'string' ? data.published_at : '',
+      htmlUrl: officialReleasePath(data.html_url, 'tag') || releaseHub,
+      body: typeof data.body === 'string' ? data.body : '',
+      assets,
+    };
+  } finally {
+    clearTimeout(timeoutId);
   }
-
-  throw lastError || new Error('Failed to fetch from all release endpoints');
 }
 
 export interface CheckUpdateOptions {
@@ -399,15 +400,14 @@ export async function checkUpdate(
   try {
     const release = await fetchLatestRelease();
     const latestVersion = release.tag;
-    const hasUpdate = compareVersions(currentVersion, latestVersion, release.publishedAt);
+    const platform = detectPlatform();
+    const matchedAssets = matchPlatformAssets(release.assets, platform);
+    const hasUpdate = Boolean(matchedAssets.primary) && compareVersions(currentVersion, latestVersion, release.publishedAt);
 
     // Record check timestamp
     const settings = getUpdateSettings();
     settings.lastCheckedTimestamp = Date.now();
     saveUpdateSettings(settings);
-
-    const platform = detectPlatform();
-    const matchedAssets = matchPlatformAssets(release.assets, platform);
 
     return {
       hasUpdate,
@@ -416,18 +416,13 @@ export async function checkUpdate(
       release,
       matchedAssets,
     };
-  } catch (error) {
-    const rawError = error instanceof Error ? error.message : String(error);
-    let friendlyError = rawError;
-    if (rawError.includes('Failed to fetch') || rawError.includes('abort') || rawError.includes('NetworkError')) {
-      friendlyError = `${rawError}: 无法连接至更新服务器（请检查网络连接、代理或客户端安全策略）`;
-    }
+  } catch {
     return {
       hasUpdate: false,
       currentVersion,
       latestVersion: currentVersion,
       matchedAssets: { all: [] },
-      error: friendlyError,
+      error: 'release-unavailable',
     };
   }
 }

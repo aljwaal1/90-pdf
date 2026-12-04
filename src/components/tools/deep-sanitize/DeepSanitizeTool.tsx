@@ -37,7 +37,7 @@ export function DeepSanitizeTool({ className = '' }: DeepSanitizeToolProps) {
   // Sanitizer Settings
   const [stripMetadata, setStripMetadata] = useState(true);
   const [stripPieceInfo, setStripPieceInfo] = useState(true);
-  const [stripOcgWatermarks, setStripOcgWatermarks] = useState(true);
+  const [stripOcgWatermarks, setStripOcgWatermarks] = useState(false);
   const [stripAnnotations, setStripAnnotations] = useState(false);
 
   // Status & Outcomes

@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useCallback, useRef, useState, useEffect } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { UploadCloud, File, Plus, X, Lock, Loader2 } from 'lucide-react';
-import { isTauri } from '@/lib/tauri-bridge';
+import { isAndroidTauri, isTauri, pickAndroidFiles } from '@/lib/tauri-bridge';
+import { useToolContext } from '@/lib/contexts/ToolContext';
+import { takeStudioToolFile } from '@/components/studio/studio-transfer';
 
 export interface FileUploaderProps {
   /** Accepted file types (MIME types or extensions) */
@@ -66,6 +68,8 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
 }) => {
   const t = useTranslations('common');
   const tErrors = useTranslations('errors');
+  const arabic = useLocale() === 'ar';
+  const toolSlug = useToolContext()?.toolSlug;
 
   // Encryption & Decryption states
   const [encryptPendingFiles, setEncryptPendingFiles] = useState<File[]>([]);
@@ -74,18 +78,25 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
   const [decryptError, setDecryptError] = useState<string | null>(null);
   const [isDecrypting, setIsDecrypting] = useState<boolean>(false);
   const [shouldShake, setShouldShake] = useState<boolean>(false);
-  const [decryptedFilesAccumulator, setDecryptedFilesAccumulator] = useState<File[]>([]);
+  const selectedOrder = useRef<File[]>([]);
+  const unsealed = useRef(new Map<File, File>());
+  const isPicking = useRef(false);
+  const nativePicker = useRef<AbortController | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const [pickerError, setPickerError] = useState<string | null>(null);
+  const isUnlocking = useRef(false);
+  const selectionVersion = useRef(0);
 
   const [isDragging, setIsDragging] = useState(false);
   const [dragCounter, setDragCounter] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dropZoneRef = useRef<HTMLDivElement>(null);
 
-  // Helper to check if a PDF file is encrypted, and silently unlock it if it only has
-  // owner/permissions restrictions (i.e. empty user password, common in bank statements).
-  const inspectAndUnlockPdf = async (file: File): Promise<{ needsPassword: boolean; file: File }> => {
+  // Never strip encryption silently. The dedicated protection tools need the
+  // original bytes and collect their own credentials.
+  const requiresPassword = async (file: File): Promise<boolean> => {
     if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-      return { needsPassword: false, file };
+      return false;
     }
     try {
       const arrayBuffer = typeof file.arrayBuffer === 'function'
@@ -93,31 +104,16 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
         : await new Response(file).arrayBuffer();
       const { PDFDocument } = await import('pdf-lib');
       await PDFDocument.load(arrayBuffer);
-      return { needsPassword: false, file };
+      return false;
     } catch (err: any) {
       const msg = err?.message || '';
       const isEncryptError = msg.includes('encrypt') || msg.includes('password') || msg.includes('decrypt');
       if (!isEncryptError) {
         // Non-encryption parse error, let downstream processors handle it
-        return { needsPassword: false, file };
+        return false;
       }
 
-      // Document has /Encrypt dictionary.
-      // Attempt silent decryption with empty password using qpdf-wasm.
-      // Many documents (such as bank statements, invoices, official letters)
-      // only set an Owner Password to restrict editing/copying, but have an empty User Password.
-      try {
-        const { decryptPDF } = await import('@/lib/pdf/processors/decrypt');
-        const silentOutput = await decryptPDF(file, { password: '' });
-        if (silentOutput.success && silentOutput.result) {
-          const unlockedFile = createVirtualPdfFile(silentOutput.result as Blob, file.name);
-          return { needsPassword: false, file: unlockedFile };
-        }
-      } catch {
-        // Silent unlock failed, fall through to user prompt
-      }
-
-      return { needsPassword: true, file };
+      return true;
     }
   };
 
@@ -127,10 +123,12 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
     setPassword('');
     setDecryptError(null);
     setIsDecrypting(false);
-    setDecryptedFilesAccumulator([]);
+    selectedOrder.current = [];
+    unsealed.current.clear();
   };
 
   const handleDecryptCancel = () => {
+    selectionVersion.current++;
     resetDecryptStates();
   };
 
@@ -146,16 +144,20 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
 
     // Check max files
     if (!multiple && files.length > 1) {
-      errors.push('Only one file can be uploaded at a time.');
-      return { valid: [files[0]], errors };
+      errors.push(arabic ? 'اختر ملفًا واحدًا فقط.' : 'Select one file at a time.');
+      files = files.slice(0, 1);
     }
 
     if (files.length > maxFiles) {
-      errors.push(`Maximum ${maxFiles} files allowed.`);
-      files = files.slice(0, maxFiles);
+      errors.push(arabic ? `الحد الأقصى ${maxFiles} ملفات.` : `Select at most ${maxFiles} files.`);
+      return { valid: [], errors };
     }
 
     for (const file of files) {
+      if (file.size === 0) {
+        errors.push(arabic ? 'الملف فارغ.' : 'The file is empty.');
+        continue;
+      }
       // Check file size (skip if no limit)
       if (maxSize !== Infinity && file.size > maxSize) {
         const maxSizeMB = Math.round(maxSize / (1024 * 1024));
@@ -195,14 +197,16 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
     }
 
     return { valid, errors };
-  }, [accept, maxSize, maxFiles, multiple, tErrors]);
+  }, [accept, maxSize, maxFiles, multiple, tErrors, arabic]);
 
   /**
    * Handle decryption submit action
    */
   const handleDecryptSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (isDecrypting || encryptCurrentIndex === -1) return;
+    if (isUnlocking.current || encryptCurrentIndex === -1) return;
+    isUnlocking.current = true;
+    const version = selectionVersion.current;
 
     const fileToDecrypt = encryptPendingFiles[encryptCurrentIndex];
     setIsDecrypting(true);
@@ -215,7 +219,8 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
       const { decryptPDF } = await import('@/lib/pdf/processors/decrypt');
       const output = await decryptPDF(fileToDecrypt, { password });
 
-      if (!output.success || !output.result) {
+      if (version !== selectionVersion.current) return;
+      if (!output.success || !output.result || Array.isArray(output.result) || output.result.size === 0) {
         throw new Error(output.error?.message || 'INVALID_PASSWORD');
       }
 
@@ -224,11 +229,10 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
       // Create a fresh unlocked virtual File object
       const unlockedFile = createVirtualPdfFile(
         decryptedBlob,
-        fileToDecrypt.name.replace('.pdf', '_unlocked.pdf')
+        fileToDecrypt.name.replace(/\.pdf$/i, '') + '_unlocked.pdf'
       );
 
-      const updatedAccumulator = [...decryptedFilesAccumulator, unlockedFile];
-      setDecryptedFilesAccumulator(updatedAccumulator);
+      unsealed.current.set(fileToDecrypt, unlockedFile);
       setPassword('');
 
       const nextIndex = encryptCurrentIndex + 1;
@@ -236,16 +240,17 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
         setEncryptCurrentIndex(nextIndex);
       } else {
         // Complete! Notify tool components of the unlocked files alongside native plain files
-        onFilesSelected(updatedAccumulator);
+        onFilesSelected(selectedOrder.current.map((file) => unsealed.current.get(file) ?? file));
         resetDecryptStates();
       }
-    } catch (err: any) {
-      console.error('PDF Decryption failed:', err);
+    } catch {
+      if (version !== selectionVersion.current) return;
       setShouldShake(true);
       setTimeout(() => setShouldShake(false), 500);
       setDecryptError(tErrors('incorrectPassword') || 'Incorrect password. Please try again.');
     } finally {
-      setIsDecrypting(false);
+      isUnlocking.current = false;
+      if (version === selectionVersion.current) setIsDecrypting(false);
     }
   };
 
@@ -253,44 +258,52 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
    * Handle file selection
    */
   const handleFiles = useCallback(async (files: FileList | File[]) => {
-    if (disabled) return;
-
+    if (disabled || isPicking.current || encryptCurrentIndex !== -1) return;
     const fileArray = Array.from(files);
-    if (fileArray.length === 0) return;
-
+    if (!fileArray.length) return;
     const { valid, errors } = validateFiles(fileArray);
+    setPickerError(errors[0] ?? null);
+    if (errors.length) onError?.(errors[0]);
+    if (!valid.length) return;
 
-    if (errors.length > 0 && onError) {
-      onError(errors[0]);
+    const protectedInput = ['decrypt-pdf', 'remove-restrictions', 'change-permissions', 'validate-signature'];
+    if (toolSlug && protectedInput.includes(toolSlug)) {
+      onFilesSelected(valid);
+      return;
     }
-
-    if (valid.length > 0) {
-      // Async scan for encrypted PDF files
-      const encryptedList: File[] = [];
-      const unencryptedList: File[] = [];
-
+    isPicking.current = true;
+    const version = selectionVersion.current;
+    try {
+      const locked: File[] = [];
       for (const file of valid) {
-        const { needsPassword, file: processedFile } = await inspectAndUnlockPdf(file);
-        if (needsPassword) {
-          encryptedList.push(processedFile);
-        } else {
-          unencryptedList.push(processedFile);
-        }
+        if (await requiresPassword(file)) locked.push(file);
+        if (version !== selectionVersion.current) return;
       }
-
-      if (encryptedList.length > 0) {
-        // Initialize the decryption state machine queue
-        setEncryptPendingFiles(encryptedList);
-        setDecryptedFilesAccumulator(unencryptedList);
+      if (locked.length) {
+        selectedOrder.current = valid;
+        unsealed.current.clear();
+        setEncryptPendingFiles(locked);
         setEncryptCurrentIndex(0);
         setPassword('');
         setDecryptError(null);
       } else {
-        // All files are already plain/unencrypted or silently unlocked, transmit directly
-        onFilesSelected(unencryptedList);
+        onFilesSelected(valid);
       }
+    } finally {
+      isPicking.current = false;
     }
-  }, [disabled, validateFiles, onError, onFilesSelected]);
+  }, [disabled, encryptCurrentIndex, validateFiles, toolSlug, onError, onFilesSelected]);
+
+  useEffect(() => () => {
+    selectionVersion.current++;
+    nativePicker.current?.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!toolSlug || disabled || encryptCurrentIndex !== -1) return;
+    const transferred = takeStudioToolFile(toolSlug);
+    if (transferred) void handleFiles([transferred]);
+  }, [toolSlug, disabled, encryptCurrentIndex, handleFiles]);
 
   const handleDragEnter = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -364,24 +377,40 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
     e.target.value = '';
   }, [handleFiles]);
 
-  /**
-   * Handle click to open file picker
-   */
-  const handleClick = useCallback(() => {
-    if (disabled) return;
-    fileInputRef.current?.click();
-  }, [disabled]);
-
-  /**
-   * Handle keyboard interaction
-   */
-  const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (disabled) return;
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
+  const openPicker = useCallback(async () => {
+    if (disabled || isPicking.current || nativePicker.current || encryptCurrentIndex !== -1) return;
+    if (!isAndroidTauri()) {
       fileInputRef.current?.click();
+      return;
     }
-  }, [disabled]);
+    setPickerError(null);
+    const picker = new AbortController();
+    nativePicker.current = picker;
+    setChoosing(true);
+    try {
+      const files = await pickAndroidFiles({ multiple, accept, maxFiles, maxSize, signal: picker.signal });
+      if (!picker.signal.aborted && files.length) await handleFiles(files);
+    } catch {
+      if (!picker.signal.aborted) {
+        const message = arabic ? 'تعذّر فتح الملفات المحددة.' : 'The selected files could not be opened.';
+        setPickerError(message);
+        onError?.(message);
+      }
+    } finally {
+      nativePicker.current = null;
+      if (!picker.signal.aborted) setChoosing(false);
+    }
+  }, [accept, arabic, disabled, encryptCurrentIndex, handleFiles, maxFiles, maxSize, multiple, onError]);
+
+  const handleClick = useCallback((e: React.MouseEvent) => {
+    if (e.target !== fileInputRef.current) void openPicker();
+  }, [openPicker]);
+
+  const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
+    if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    void openPicker();
+  }, [openPicker]);
 
   /**
    * Handle Tauri native drag-and-drop events
@@ -433,7 +462,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
               const file = new (window as any).File([bytes], name, { type: mimeType }) as File;
               fileObjects.push(file);
             } catch (err) {
-              console.error(`Tauri failed to read dragged file: ${filePath}`, err);
+              onError?.(arabic ? 'تعذّر فتح أحد الملفات المسحوبة.' : 'One of the dropped files could not be opened.');
             }
           }
 
@@ -457,7 +486,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
       active = false;
       unlisteners.forEach(u => u());
     };
-  }, [disabled, handleFiles]);
+  }, [disabled, handleFiles, onError, arabic]);
 
   /**
    * Handle paste from clipboard
@@ -520,7 +549,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
 
   const baseStyles = `
     relative flex flex-col items-center justify-center
-    w-full min-h-[250px] p-10
+    w-full min-h-40 px-4 py-6 sm:min-h-56 sm:px-8
     border-2 border-dashed
     rounded-[2rem]
     transition-all duration-300
@@ -548,7 +577,8 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
       role="button"
       tabIndex={disabled ? -1 : 0}
       aria-label={label || t('buttons.upload')}
-      aria-disabled={disabled}
+      aria-disabled={disabled || choosing}
+      aria-busy={choosing}
       className={`${baseStyles} ${stateStyles} ${className}`.trim()}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
@@ -584,7 +614,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
 
       {/* Label */}
       <p className="text-xl font-semibold text-[hsl(var(--color-foreground))] mb-3 text-center">
-        {label || t('buttons.upload')}
+        {choosing ? (arabic ? 'جارٍ فتح الملفات…' : 'Opening files…') : label || t('buttons.upload')}
       </p>
 
       {/* Description */}
@@ -605,11 +635,13 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
         )}
       </div>
 
+      {pickerError && !onError && <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">{pickerError}</p>}
+
       {/* File info hints - only show when multiple files allowed */}
       {multiple && (
         <div className="mt-6 flex flex-wrap gap-2 justify-center">
           <span className="text-xs px-2 py-1 rounded-md bg-[hsl(var(--color-muted))] text-[hsl(var(--color-muted-foreground))]">
-            Max files: {maxFiles}
+            {arabic ? 'الحد الأقصى:' : 'Max files:'} {maxFiles}
           </span>
         </div>
       )}
@@ -680,6 +712,8 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
                 <div className="relative flex items-center">
                   <input
                     type="password"
+                    aria-label={arabic ? 'كلمة المرور' : 'Password'}
+                    autoComplete="off"
                     placeholder={t('fileUploader.passwordPlaceholder')}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -689,6 +723,9 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
                   />
                 </div>
                 
+                <p className="text-xs text-[hsl(var(--color-muted-foreground))]">
+                  {arabic ? 'افتح الملف فقط إذا كان عندك الإذن. اترك الحقل فارغًا إذا لم يُعيّن له كلمة مرور للفتح.' : 'Unlock only if authorized. Leave blank if no opening password was set.'}
+                </p>
                 {decryptError && (
                   <p className="text-xs text-red-500 font-semibold animate-in fade-in">
                     {decryptError}
@@ -707,7 +744,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
                   </button>
                   <button
                     type="submit"
-                    disabled={isDecrypting || !password}
+                    disabled={isDecrypting}
                     className="flex-1 px-4 py-2 text-xs font-semibold rounded-[var(--radius-md)] bg-[hsl(var(--color-primary))] hover:bg-[hsl(var(--color-primary-hover))] text-[hsl(var(--color-primary-foreground))] transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isDecrypting ? (

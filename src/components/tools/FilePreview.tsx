@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import type { PDFDocumentProxy, PDFDocumentLoadingTask, RenderTask } from 'pdfjs-dist';
 import { Button } from '../ui/Button';
 import { configurePdfjsWorker } from '@/lib/pdf/loader';
 
@@ -55,112 +56,94 @@ export const FilePreview: React.FC<FilePreviewProps> = ({
   onZoomChange,
 }) => {
   const t = useTranslations('common');
+  const arabic = useLocale() === 'ar';
   
   const [zoom, setZoom] = useState(initialZoom);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pdfDoc, setPdfDoc] = useState<any>(null);
+  const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
   
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const latestPageCallback = useRef(onPageChange);
+  latestPageCallback.current = onPageChange;
+  const [width, setWidth] = useState(0);
 
-  /**
-   * Load PDF document
-   */
   useEffect(() => {
-    if (!file) {
-      setPreviewUrl(null);
-      setPdfDoc(null);
-      setTotalPages(1);
-      setCurrentPage(1);
-      return;
-    }
-
-    const loadPdf = async () => {
-      setIsLoading(true);
-      setError(null);
-
+    setPdfDoc(null);
+    setTotalPages(1);
+    setCurrentPage(1);
+    if (!file) return;
+    let active = true;
+    let loadingTask: PDFDocumentLoadingTask | undefined;
+    setIsLoading(true);
+    setError(null);
+    (async () => {
       try {
-        // Dynamically import pdfjs-dist
         const pdfjsLib = await import('pdfjs-dist');
-        
-        // Set worker source
+        if (!active) return;
         configurePdfjsWorker(pdfjsLib);
-
-        // Create blob URL
-        const url = URL.createObjectURL(file);
-        setPreviewUrl(url);
-
-        // Load PDF document
-        const loadingTask = pdfjsLib.getDocument(url);
+        const data = new Uint8Array(await file.arrayBuffer());
+        if (!active) return;
+        loadingTask = pdfjsLib.getDocument({ data, isEvalSupported: false });
         const pdf = await loadingTask.promise;
-        
+        if (!active) return;
         setPdfDoc(pdf);
         setTotalPages(pdf.numPages);
-        setCurrentPage(1);
-        
-        onPageChange?.(1, pdf.numPages);
-      } catch (err) {
-        console.error('Failed to load PDF:', err);
-        setError('Failed to load PDF preview');
+        latestPageCallback.current?.(1, pdf.numPages);
+      } catch {
+        if (active) setError(arabic ? 'تعذّر فتح معاينة المستند.' : 'Could not open the PDF preview.');
       } finally {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       }
-    };
-
-    loadPdf();
-
+    })();
     return () => {
-      if (previewUrl) {
-        URL.revokeObjectURL(previewUrl);
-      }
+      active = false;
+      void loadingTask?.destroy().catch(() => undefined);
     };
-  }, [file]);
+  }, [file, arabic]);
 
-  /**
-   * Render current page
-   */
   useEffect(() => {
-    if (!pdfDoc || !canvasRef.current) return;
+    const container = containerRef.current;
+    if (!pdfDoc || !container) return;
+    const measure = () => setWidth(container.clientWidth);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [pdfDoc, isLoading]);
 
-    const renderPage = async () => {
+  useEffect(() => {
+    if (!pdfDoc || !canvasRef.current || isLoading) return;
+    let active = true;
+    let task: RenderTask | undefined;
+    (async () => {
       try {
         const page = await pdfDoc.getPage(currentPage);
         const canvas = canvasRef.current;
-        if (!canvas) return;
-
+        if (!active || !canvas) return;
         const context = canvas.getContext('2d');
         if (!context) return;
-
-        // Calculate scale based on zoom and container width
-        const containerWidth = containerRef.current?.clientWidth || 600;
-        const viewport = page.getViewport({ scale: 1 });
-        const baseScale = (containerWidth - 40) / viewport.width;
-        const scale = baseScale * zoom;
-
-        const scaledViewport = page.getViewport({ scale });
-
-        // Set canvas dimensions
-        canvas.height = scaledViewport.height;
-        canvas.width = scaledViewport.width;
-
-        // Render page
-        const renderContext = {
-          canvasContext: context,
-          viewport: scaledViewport,
-        };
-
-        await page.render(renderContext).promise;
-      } catch (err) {
-        console.error('Failed to render page:', err);
+        const raw = page.getViewport({ scale: 1 });
+        const cssScale = Math.max(32, (width || 600) - 36) * zoom / raw.width;
+        const safeScale = Math.min(cssScale, Math.sqrt(4000000 / (raw.height * raw.width)), 2600 / Math.max(raw.width, raw.height));
+        const viewport = page.getViewport({ scale: safeScale });
+        canvas.height = Math.ceil(viewport.height);
+        canvas.width = Math.ceil(viewport.width);
+        task = page.render({ canvasContext: context, viewport });
+        await task.promise;
+      } catch {
+        if (active) setError(arabic ? 'تعذّر عرض هذه الصفحة.' : 'Could not render this page.');
       }
+    })();
+    return () => {
+      active = false;
+      task?.cancel();
     };
-
-    renderPage();
-  }, [pdfDoc, currentPage, zoom]);
+  }, [pdfDoc, currentPage, zoom, isLoading, width, arabic]);
 
   /**
    * Handle zoom in
@@ -233,7 +216,7 @@ export const FilePreview: React.FC<FilePreviewProps> = ({
     return (
       <div className={`flex items-center justify-center min-h-[300px] bg-[hsl(var(--color-muted)/0.3)] rounded-[var(--radius-lg)] ${className}`}>
         <p className="text-[hsl(var(--color-muted-foreground))]">
-          No file to preview
+          {arabic ? 'لم يُحدد ملف للمعاينة.' : 'No file to preview.'}
         </p>
       </div>
     );
@@ -315,7 +298,7 @@ export const FilePreview: React.FC<FilePreviewProps> = ({
                 size="sm"
                 onClick={handleZoomOut}
                 disabled={zoom <= minZoom}
-                aria-label="Zoom out"
+                aria-label={arabic ? 'تصغير' : 'Zoom out'}
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 12H4" />
@@ -335,7 +318,7 @@ export const FilePreview: React.FC<FilePreviewProps> = ({
                 size="sm"
                 onClick={handleZoomIn}
                 disabled={zoom >= maxZoom}
-                aria-label="Zoom in"
+                aria-label={arabic ? 'تكبير' : 'Zoom in'}
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
@@ -352,7 +335,7 @@ export const FilePreview: React.FC<FilePreviewProps> = ({
                 size="sm"
                 onClick={handlePrevPage}
                 disabled={currentPage <= 1}
-                aria-label="Previous page"
+                aria-label={arabic ? 'الصفحة السابقة' : 'Previous page'}
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
@@ -368,7 +351,7 @@ export const FilePreview: React.FC<FilePreviewProps> = ({
                 size="sm"
                 onClick={handleNextPage}
                 disabled={currentPage >= totalPages}
-                aria-label="Next page"
+                aria-label={arabic ? 'الصفحة التالية' : 'Next page'}
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />

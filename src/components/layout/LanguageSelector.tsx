@@ -18,22 +18,18 @@ const LANGUAGE_PREFERENCE_KEY = 'pdfcraft-language-preference';
  * Save language preference to localStorage
  */
 export function saveLanguagePreference(locale: Locale): void {
-  if (typeof window !== 'undefined') {
-    localStorage.setItem(LANGUAGE_PREFERENCE_KEY, locale);
-  }
+  try { if (typeof window !== 'undefined') localStorage.setItem(LANGUAGE_PREFERENCE_KEY, locale); }
+  catch { /* route still changes when storage is disabled */ }
 }
 
-/**
- * Get language preference from localStorage
- */
 export function getLanguagePreference(): Locale | null {
-  if (typeof window !== 'undefined') {
-    const stored = localStorage.getItem(LANGUAGE_PREFERENCE_KEY);
-    if (stored && locales.includes(stored as Locale)) {
-      return stored as Locale;
-    }
+  try {
+    if (typeof window === 'undefined') return null;
+    const value = localStorage.getItem(LANGUAGE_PREFERENCE_KEY);
+    return value && locales.includes(value as Locale) ? (value as Locale) : null;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 export const LanguageSelector: React.FC<LanguageSelectorProps> = ({ currentLocale }) => {
@@ -143,6 +139,7 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({ currentLocal
         event.preventDefault();
         setIsOpen(false);
         setFocusedIndex(-1);
+        dropdownRef.current?.querySelector('button')?.focus();
         break;
       case 'Tab':
         setIsOpen(false);
@@ -174,7 +171,7 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({ currentLocal
       {/* Dropdown */}
       {isOpen && (
         <div
-          className="absolute top-full right-0 mt-1 w-48 py-1 bg-[hsl(var(--color-background))] border border-[hsl(var(--color-border))] rounded-[var(--radius-lg)] shadow-lg z-50"
+          className="absolute top-full end-0 mt-1 w-48 py-1 bg-[hsl(var(--color-background))] border border-[hsl(var(--color-border))] rounded-[var(--radius-lg)] shadow-lg z-50"
           role="listbox"
           aria-label={t('selectLanguage')}
           aria-activedescendant={focusedIndex >= 0 ? `language-option-${locales[focusedIndex]}` : undefined}
@@ -191,7 +188,7 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({ currentLocal
                 onClick={() => handleLanguageSelect(locale)}
                 onKeyDown={(e) => handleOptionKeyDown(e, locale, index)}
                 className={`
-                  flex items-center justify-between w-full px-3 py-2 text-sm text-left
+                  flex items-center justify-between w-full px-3 py-2 text-sm text-start
                   transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[hsl(var(--color-ring))]
                   ${isSelected 
                     ? 'bg-[hsl(var(--color-primary)/0.1)] text-[hsl(var(--color-primary))]' 
@@ -204,7 +201,7 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({ currentLocal
                 dir={config.direction}
               >
                 <span className="flex items-center gap-2">
-                  <span>{config.nativeName}</span>
+                  <span lang={locale}>{config.nativeName}</span>
                   <span className="text-xs text-[hsl(var(--color-muted-foreground))]">
                     ({config.name})
                   </span>

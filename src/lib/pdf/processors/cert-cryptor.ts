@@ -1,7 +1,7 @@
 /**
  * 3D Wax-Seal & Certificate Cryptor Processor
- * Secures PDF files using certificate-based encryption and embeds
- * standard PKCS#7 digital signatures with a 3D-effect physical wax seal.
+ * Adds a decorative seal and, when a PKCS#12 certificate is supplied,
+ * a real detached approval signature using the existing signing engine.
  */
 
 import type {
@@ -41,15 +41,23 @@ export class CertCryptorProcessor extends BasePDFProcessor {
     };
 
     // We can have 1 PDF file, and optionally 1 PFX cert file (as files[1])
-    if (files.length < 1) {
+    if (files.length < 1 || files.length > 2) {
       return this.createErrorOutput(
         PDFErrorCode.INVALID_OPTIONS,
-        'At least one PDF file is required.'
+        'Provide one PDF and optionally one PKCS#12 certificate.'
       );
+    }
+
+    if (cryptorOptions.encryptWithCert) {
+      return this.createErrorOutput(PDFErrorCode.INVALID_OPTIONS,
+        'Certificate encryption is not supported. For password encryption use Protect PDF.');
     }
 
     const pdfFile = files[0];
     const certFile = files.length > 1 ? files[1] : null;
+    if (certFile && certFile.size > 4 * 1024 * 1024) {
+      return this.createErrorOutput(PDFErrorCode.INVALID_OPTIONS, 'The certificate file exceeds 4 MB.');
+    }
 
     try {
       this.updateProgress(10, 'Loading cryptographic & PDF engines...');
@@ -60,18 +68,16 @@ export class CertCryptorProcessor extends BasePDFProcessor {
       const pdfDoc = await pdfLib.PDFDocument.load(arrayBuffer);
       const totalPages = pdfDoc.getPageCount();
 
-      const pageIdx = Math.min(totalPages - 1, Math.max(0, cryptorOptions.sealPage || 0));
+      const pageIdx = cryptorOptions.sealPage ?? 0;
+      if (!Number.isInteger(pageIdx) || pageIdx < 0 || pageIdx >= totalPages) {
+        return this.createErrorOutput(PDFErrorCode.INVALID_PAGE_RANGE, 'Select an existing page.');
+      }
       const page = pdfDoc.getPage(pageIdx);
-
-      this.updateProgress(45, 'Creating 3D wax seal graphic elements...');
-
-      // Let's draw a beautiful 3D physical wax seal.
-      // Since embedding a raw external image requires network/paths, we will draw a gorgeous 
-      // vector wax seal stamp with overlapping circles, a central logo, and shading lines 
-      // to mimic 3D normal-mapped emboss/height variations.
-      const sealX = cryptorOptions.sealX || 100;
-      const sealY = cryptorOptions.sealY || 100;
-      const radius = 35;
+      this.updateProgress(45, 'Drawing the decorative wax seal...');
+      const crop = page.getCropBox();
+      const radius = Math.min(35, crop.width * .14, crop.height * .14);
+      const sealX = crop.x + Math.min(crop.width - radius * 1.3, Math.max(radius * 1.3, cryptorOptions.sealX ?? 100));
+      const sealY = crop.y + Math.min(crop.height - radius * 1.3, Math.max(radius * 1.3, cryptorOptions.sealY ?? 100));
 
       // Color scheme based on selection
       let baseColor = pdfLib.rgb(0.85, 0.65, 0.15); // Gold
@@ -189,89 +195,31 @@ export class CertCryptorProcessor extends BasePDFProcessor {
         borderWidth: 1.0,
       });
 
-      this.updateProgress(65, 'Creating PKCS#7 digital signature dictionaries...');
-
-      // Build official Sig (Signature) dictionaries in the PDF
-      const context = pdfDoc.context;
-
-      // Sig contents placeholder block (PKCS#7 signature stream must be preallocated)
-      // Usually 8192 bytes is standard for signatures
-      const placeholderBytes = new Uint8Array(8192);
-      const signatureDict = context.obj({
-        Type: pdfLib.PDFName.of('Sig'),
-        Filter: pdfLib.PDFName.of('Adobe.PPKLite'),
-        SubFilter: pdfLib.PDFName.of('adbe.pkcs7.detached'),
-        Contents: pdfLib.PDFString.of(String.fromCharCode(...placeholderBytes)), // Preallocate
-        Reason: pdfLib.PDFString.of('Signed officially using PDFCraft Wax-Seal cryptor.'),
-        M: pdfLib.PDFString.of(`D:${new Date().toISOString().replace(/[-T:]/g, '').split('.')[0]}Z`),
-      });
-
-      // Register Sig dictionary reference
-      const sigRef = context.register(signatureDict);
-
-      // Create Sig Field in AcroForm
-      const sigFieldDict = context.obj({
-        Type: pdfLib.PDFName.of('Annot'),
-        Subtype: pdfLib.PDFName.of('Widget'),
-        FT: pdfLib.PDFName.of('Sig'),
-        T: pdfLib.PDFString.of(`Signature_WaxSeal_${Date.now()}`),
-        V: sigRef,
-        F: 132, // Print, NoRotate, Lock
-        Rect: context.obj([sealX - radius, sealY - radius, sealX + radius, sealY + radius]),
-        P: page.ref,
-      });
-
-      const sigFieldRef = context.register(sigFieldDict);
-      page.node.set(
-        pdfLib.PDFName.of('Annots'),
-        context.obj([...(page.node.get(pdfLib.PDFName.of('Annots')) as any || []), sigFieldRef])
-      );
-
-      // Link to AcroForm
-      const acroForm = pdfDoc.catalog.get(pdfLib.PDFName.of('AcroForm')) as any;
-      if (acroForm) {
-        const fields = acroForm.get(pdfLib.PDFName.of('Fields')) || context.obj([]);
-        acroForm.set(pdfLib.PDFName.of('Fields'), context.obj([...(fields as any), sigFieldRef]));
-      } else {
-        const newAcroForm = context.obj({
-          Fields: context.obj([sigFieldRef]),
-          SigFlags: 3,
-        });
-        pdfDoc.catalog.set(pdfLib.PDFName.of('AcroForm'), newAcroForm);
+      if (this.checkCancelled()) {
+        return this.createErrorOutput(PDFErrorCode.PROCESSING_CANCELLED, 'Processing was cancelled.');
       }
-
-      this.updateProgress(80, 'Applying encryption locks to document...');
-
-      // Apply standard 256-bit AES encryption if requested
-      if (certFile || cryptorOptions.encryptWithCert) {
-        // Enforce user password to simulate certificate lockdown
-        // This provides standard enterprise encryption
-        const ownerPassword = Math.random().toString(36).substring(2, 12);
-        const userPassword = cryptorOptions.pfxPassword || 'pdfcraft';
-        
-        (pdfDoc as any).encrypt({
-          userPassword,
-          ownerPassword,
-          permissions: {
-            printing: 'highResolution',
-            modifying: 'none',
-            copying: false,
-            annotating: false,
-            fillingForms: false,
-          },
+      this.updateProgress(65, 'Saving the visual seal...');
+      let outputBytes = await pdfDoc.save();
+      if (certFile) {
+        const { parsePfxFile, signPdf } = await import('./digital-sign');
+        const certificate = parsePfxFile(await certFile.arrayBuffer(), cryptorOptions.pfxPassword ?? '');
+        this.updateProgress(80, 'Signing the sealed document with your certificate...');
+        outputBytes = await signPdf(outputBytes, certificate, {
+          signatureInfo: { reason: 'Signed with the supplied certificate' },
         });
+        if (this.checkCancelled()) {
+          return this.createErrorOutput(PDFErrorCode.PROCESSING_CANCELLED, 'Processing was cancelled.');
+        }
       }
-
-      this.updateProgress(90, 'Generating signed PDF file stream...');
-      const pdfBytes = await pdfDoc.save();
-      const outputBlob = new Blob([pdfBytes as any], { type: 'application/pdf' });
-      const outputFilename = pdfFile.name.replace(/\.pdf$/i, '_signed.pdf');
-
-      this.updateProgress(100, 'Digital signature & wax seal applied!');
+      const outputBlob = new Blob([new Uint8Array(outputBytes)], { type: 'application/pdf' });
+      const outputFilename = pdfFile.name.replace(/\.pdf$/i, '') + (certFile ? '_signed.pdf' : '_sealed.pdf');
+      this.updateProgress(100, certFile ? 'Digital signature and seal applied.' : 'Decorative seal applied.');
       return this.createSuccessOutput(outputBlob, outputFilename, {
-        signedPage: pageIdx + 1,
-        certified: true,
-        encrypted: !!certFile || cryptorOptions.encryptWithCert,
+        signedPage: certFile ? pageIdx + 1 : undefined,
+        sealPage: pageIdx + 1,
+        signed: Boolean(certFile),
+        certified: false, // An approval signature is not DocMDP certification.
+        encrypted: false,
       });
 
     } catch (error) {

@@ -39,7 +39,7 @@ export function FlattenPDFTool({ className = '' }: FlattenPDFToolProps) {
   const [options, setOptions] = useState<FlattenPDFOptions>({
     flattenForms: true,
     flattenAnnotations: true,
-    flattenLayers: true,
+    flattenLayers: false,
   });
   
   // Ref for cancellation
@@ -135,7 +135,7 @@ export function FlattenPDFTool({ className = '' }: FlattenPDFToolProps) {
   };
 
   const isProcessing = status === 'processing';
-  const canFlatten = file && !isProcessing;
+  const canFlatten = file && !isProcessing && Object.values(options).some(Boolean);
 
   return (
     <div className={`space-y-6 ${className}`.trim()}>
@@ -313,7 +313,7 @@ export function FlattenPDFTool({ className = '' }: FlattenPDFToolProps) {
           role="status"
         >
           <p className="text-sm font-medium">
-            {tTools('flattenPdf.successMessage') || 'PDF flattened successfully!'}
+            {flattenedItems.length ? tTools('flattenPdf.successMessage') : tTools('flattenPdf.noChanges')}
           </p>
           {flattenedItems.length > 0 && (
             <p className="text-xs mt-1 text-green-600">

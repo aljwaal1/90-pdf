@@ -12,6 +12,7 @@ import type {
 } from '@/types/pdf';
 import { PDFErrorCode } from '@/types/pdf';
 import { BasePDFProcessor } from '../processor';
+import { sanitizeDocumentHtml } from '../utils/safe-document-html';
 
 
 /**
@@ -359,6 +360,9 @@ export class MarkdownToPDFProcessor extends BasePDFProcessor {
             // Get theme CSS
             const themeCSS = THEME_STYLES[mdOptions.theme] || THEME_STYLES.light;
             const customCSS = mdOptions.customCSS || '';
+            if (/[<>]/u.test(customCSS) || /@import|url\s*\(/iu.test(customCSS)) {
+                throw new Error('Custom CSS may not contain HTML or external resources.');
+            }
             const marginPx = mdOptions.margins.top / 2.83 * 3.7795;
 
             // Highlight.js CSS (GitHub style)
@@ -412,6 +416,7 @@ export class MarkdownToPDFProcessor extends BasePDFProcessor {
                 <!DOCTYPE html>
                 <html>
                 <head>
+                    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none';">
                     <style>
                         * { margin: 0; padding: 0; box-sizing: border-box; }
                         body {
@@ -429,7 +434,7 @@ export class MarkdownToPDFProcessor extends BasePDFProcessor {
                 </head>
                 <body>
                     <div style="padding: ${marginPx}px; background: ${colors.bg};">
-                        ${htmlContent}
+                        ${sanitizeDocumentHtml(htmlContent, 'html')}
                     </div>
                 </body>
                 </html>

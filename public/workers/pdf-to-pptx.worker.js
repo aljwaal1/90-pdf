@@ -74,61 +74,45 @@ def convert_pdf_to_pptx(input_obj, dpi=150):
     else:
         input_bytes = input_obj
 
-    # Open PDF
-    pdf_doc = fitz.open(stream=input_bytes, filetype="pdf")
-    
-    # Create presentation
+    # PPTX has one slide size for the whole presentation, not per slide.
+    # Preserve the shape of mixed-layout input by letterboxing other pages.
     prs = Presentation()
-    
-    # Process each page
-    for page_num in range(len(pdf_doc)):
-        page = pdf_doc[page_num]
-        
-        # Get page dimensions
-        rect = page.rect
-        width_pt = rect.width
-        height_pt = rect.height
-        
-        # Set slide dimensions to match PDF page aspect ratio
-        # Standard slide is 10x7.5 inches, but we'll match PDF aspect ratio
-        aspect_ratio = width_pt / height_pt
-        
-        # Use standard width of 10 inches
-        slide_width = Inches(10)
-        slide_height = Emu(slide_width / aspect_ratio)
-        
-        prs.slide_width = slide_width
-        prs.slide_height = slide_height
-        
-        # Render page to image
-        mat = fitz.Matrix(dpi / 72, dpi / 72)  # Scale for DPI
-        pix = page.get_pixmap(matrix=mat, alpha=False)
-        img_bytes = pix.tobytes("png")
-        
-        # Add blank slide
-        blank_layout = prs.slide_layouts[6]  # Blank layout
-        slide = prs.slides.add_slide(blank_layout)
-        
-        # Save image temporarily
-        img_path = f"temp_page_{page_num}.png"
-        with open(img_path, "wb") as f:
-            f.write(img_bytes)
-        
-        # Add image to slide (full slide size)
-        slide.shapes.add_picture(
-            img_path,
-            left=0,
-            top=0,
-            width=slide_width,
-            height=slide_height
-        )
-        
-        # Cleanup temp image
-        os.remove(img_path)
-    
-    pdf_doc.close()
-    
-    # Save presentation to bytes
+    with fitz.open(stream=input_bytes, filetype="pdf") as pdf_doc:
+        if not len(pdf_doc):
+            raise ValueError("The PDF contains no pages.")
+        first = pdf_doc[0].rect
+        if not (first.width > 0 and first.height > 0):
+            raise ValueError("The first PDF page has invalid dimensions.")
+        # PowerPoint's slide dimensions must be between 1 and 56 inches.
+        max_side = max(first.width, first.height)
+        prs.slide_width = Inches(max(1, 10 * first.width / max_side))
+        prs.slide_height = Inches(max(1, 10 * first.height / max_side))
+        slide_width = prs.slide_width
+        slide_height = prs.slide_height
+
+        for page_num in range(len(pdf_doc)):
+            page = pdf_doc[page_num]
+            rect = page.rect
+            if rect.is_empty:
+                raise ValueError(f"Page {page_num + 1} has no renderable area.")
+            # Keep raster memory bounded on Android even for poster-sized pages.
+            scale = min(dpi / 72, (12_000_000 / (rect.width * rect.height)) ** 0.5,
+                        8192 / max(rect.width, rect.height))
+            pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
+            image = io.BytesIO(pix.tobytes("png"))
+            blank_layout = prs.slide_layouts[6]
+            slide = prs.slides.add_slide(blank_layout)
+            fit = min(slide_width / rect.width, slide_height / rect.height)
+            width = Emu(rect.width * fit)
+            height = Emu(rect.height * fit)
+            slide.shapes.add_picture(
+                image,
+                left=Emu((slide_width - width) / 2),
+                top=Emu((slide_height - height) / 2),
+                width=width,
+                height=height,
+            )
+        # Save presentation to bytes
     output = io.BytesIO()
     prs.save(output)
     output.seek(0)

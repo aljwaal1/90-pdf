@@ -1,131 +1,70 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { 
-  DeepSanitizeProcessor, 
-  createDeepSanitizeProcessor, 
-  deepSanitizePDF 
-} from '@/lib/pdf/processors/deep-sanitize';
+import { Blob as NodeBlob, File as NodeFile } from 'node:buffer';
+import { describe, it, expect, vi } from 'vitest';
+import { PDFArray, PDFDict, PDFDocument, PDFName } from 'pdf-lib';
+import { DeepSanitizeProcessor, createDeepSanitizeProcessor, deepSanitizePDF } from '@/lib/pdf/processors/deep-sanitize';
 import { PDFErrorCode } from '@/types/pdf';
 
-// Mock loader
-vi.mock('@/lib/pdf/loader', () => {
-  const mockPdfName = {
-    of: (name: string) => ({ name, isPDFName: true }),
-  };
+class FixtureBlob extends NodeBlob {
+  async arrayBuffer() {
+    return Uint8Array.from(new Uint8Array(await super.arrayBuffer())).buffer;
+  }
+}
+class FixtureFile extends NodeFile {
+  async arrayBuffer() {
+    return Uint8Array.from(new Uint8Array(await super.arrayBuffer())).buffer;
+  }
+}
+vi.stubGlobal('Blob', FixtureBlob);
+vi.stubGlobal('File', FixtureFile);
 
-  const mockPdfString = {
-    of: (str: string) => ({ value: str, isPDFString: true }),
-  };
-
-  const mockPdfLib = {
-    PDFName: mockPdfName,
-    PDFString: mockPdfString,
-    PDFDocument: {
-      load: vi.fn().mockImplementation(async () => {
-        // Tracker maps for testing deletion
-        const deletedCatalogKeys: string[] = [];
-        const deletedPageKeys: string[] = [];
-        const infoDictSets: Record<string, any> = {};
-
-        const mockCatalog = {
-          has: vi.fn().mockReturnValue(true),
-          delete: vi.fn().mockImplementation((pdfName) => {
-            deletedCatalogKeys.push(pdfName.name);
-            return true;
-          }),
-        };
-
-        const mockInfoDict = {
-          set: vi.fn().mockImplementation((pdfName, pdfString) => {
-            infoDictSets[pdfName.name] = pdfString.value;
-          }),
-        };
-
-        const mockResources = {
-          has: vi.fn().mockReturnValue(true),
-          delete: vi.fn(),
-        };
-
-        const mockPage = {
-          node: {
-            has: vi.fn().mockReturnValue(true),
-            get: vi.fn().mockImplementation((pdfName) => {
-              if (pdfName.name === 'Resources') {
-                return mockResources;
-              }
-              return null;
-            }),
-            delete: vi.fn().mockImplementation((pdfName) => {
-              deletedPageKeys.push(pdfName.name);
-            }),
-          },
-        };
-
-        return {
-          getPageCount: () => 2,
-          catalog: mockCatalog,
-          getInfoDict: () => mockInfoDict,
-          getPage: vi.fn().mockImplementation(() => mockPage),
-          save: vi.fn().mockResolvedValue(new Uint8Array([9, 9, 9])),
-          // Custom hooks for assertions
-          _deletedCatalogKeys: deletedCatalogKeys,
-          _deletedPageKeys: deletedPageKeys,
-          _infoDictSets: infoDictSets,
-        };
-      }),
-    },
-  };
-
-  return {
-    loadPdfLib: vi.fn().mockResolvedValue(mockPdfLib),
-  };
-});
+const n = PDFName.of;
+async function fixture(layered = false) {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage();
+  doc.setAuthor('PRIVATE-AUTHOR');
+  const xml = doc.context.register(doc.context.flateStream('<xml>PRIVATE-XML</xml>', {
+    Type: n('Metadata'), Subtype: n('XML'),
+  }));
+  doc.catalog.set(n('Metadata'), xml);
+  const piece = doc.context.register(doc.context.obj({ Timestamp: doc.context.obj('PRIVATE-EDITOR-DATA') }));
+  page.node.set(n('PieceInfo'), piece);
+  const annot = doc.context.register(doc.context.obj({ Subtype: n('Text'), Rect: [10, 10, 25, 30] }));
+  page.node.addAnnot(annot);
+  if (layered) doc.catalog.set(n('OCProperties'), doc.context.obj({ OCGs: [] }));
+  const file = new File([new Uint8Array(await doc.save())], 'sample.pdf', { type: 'application/pdf' });
+  return { file, refs: [xml, piece, annot] };
+}
 
 describe('DeepSanitizeProcessor', () => {
-  let mockFile: File;
-
-  beforeEach(() => {
-    mockFile = {
-      name: 'sample.pdf',
-      size: 100,
-      type: 'application/pdf',
-      arrayBuffer: async () => new ArrayBuffer(100),
-    } as any;
-  });
-
-  it('should instantiate deep sanitizer correctly', () => {
+  it('creates a deep sanitizer and validates input', async () => {
     const processor = createDeepSanitizeProcessor();
     expect(processor).toBeInstanceOf(DeepSanitizeProcessor);
+    expect((await processor.process({ files: [], options: {} })).error?.code).toBe(PDFErrorCode.INVALID_OPTIONS);
   });
 
-  it('should validate invalid input files', async () => {
-    const processor = createDeepSanitizeProcessor();
-    const result = await processor.process({ files: [], options: {} });
-    expect(result.success).toBe(false);
-    expect(result.error?.code).toBe(PDFErrorCode.INVALID_OPTIONS);
-  });
-
-  it('should clean metadata, pieceInfo, OCG properties, and annotations', async () => {
-    const result = await deepSanitizePDF(mockFile, {
-      stripMetadata: true,
-      stripPieceInfo: true,
-      stripOcgWatermarks: true,
-      stripAnnotations: true,
+  it('removes metadata, per-page editor caches and annotations from the output object table', async () => {
+    const { file, refs } = await fixture();
+    const result = await deepSanitizePDF(file, {
+      stripMetadata: true, stripPieceInfo: true, stripAnnotations: true,
     });
-
-    expect(result.success).toBe(true);
+    expect(result.success, JSON.stringify(result.error)).toBe(true);
     expect(result.filename).toBe('sample_sanitized.pdf');
+    const pdf = await PDFDocument.load(await (result.result as Blob).arrayBuffer(), { updateMetadata: false });
+    expect(pdf.getPageCount()).toBe(1);
+    expect(pdf.context.trailerInfo.Info).toBeUndefined();
+    expect(pdf.catalog.has(n('Metadata'))).toBe(false);
+    expect(pdf.getPage(0).node.has(n('PieceInfo'))).toBe(false);
+    expect(pdf.getPage(0).node.lookupMaybe(n('Annots'), PDFArray)).toBeUndefined();
+    for (const ref of refs) expect(pdf.context.lookup(ref)).toBeUndefined();
+  });
 
-    const metadata = result.metadata;
-    expect(metadata?.pageCount).toBe(2);
-    
-    const findings = metadata?.findings;
-    expect(findings).toBeDefined();
-    
-    // Check if it successfully deleted Metadata, PieceInfo, StructTreeRoot, OCProperties
-    expect(findings).toContain('XMP Metadata Stream (contains creator details, modification logs)');
-    expect(findings).toContain('PieceInfo cache (contains proprietary editor histories)');
-    expect(findings).toContain('StructTreeRoot (logical structure tree used in tracking)');
-    expect(findings).toContain('OCProperties layers (often host invisible watermarks)');
-    expect(findings).toContain('Interactive annotations & links');
+  it('never removes layer controls alone or silently reveals hidden layers', async () => {
+    const { file } = await fixture(true);
+    const rejected = await deepSanitizePDF(file, { stripOcgWatermarks: true });
+    expect(rejected.error?.code).toBe(PDFErrorCode.INVALID_OPTIONS);
+    const retained = await deepSanitizePDF(file, { stripOcgWatermarks: false });
+    expect(retained.success).toBe(true);
+    const pdf = await PDFDocument.load(await (retained.result as Blob).arrayBuffer());
+    expect(pdf.catalog.lookupMaybe(n('OCProperties'), PDFDict)).toBeDefined();
   });
 });

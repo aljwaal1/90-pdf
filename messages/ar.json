@@ -1,7 +1,59 @@
 {
+  "workspace": {
+    "title": "مساحة عمل PDF",
+    "subtitle": "افتح مستندًا أو ابدأ بصفحة فارغة.",
+    "openPdf": "فتح ملف PDF",
+    "createPdf": "إنشاء PDF",
+    "openStudio": "فتح الاستوديو",
+    "newPdfName": "مستند جديد.pdf",
+    "openFailed": "تعذّر فتح ملف PDF المحدد. تأكد من إمكانية الوصول إليه وحاول مرة أخرى.",
+    "openTooLarge": "يتجاوز ملف PDF المختار حدّ الاستيراد على أندرويد. جرّب مستندًا أصغر.",
+    "createFailed": "تعذّر إنشاء ملف PDF. حاول مرة أخرى.",
+    "searchLabel": "البحث في أدوات PDF",
+    "searchPlaceholder": "ابحث عن أداة، مثل الدمج أو الضغط",
+    "clearSearch": "مسح البحث",
+    "openSearch": "فتح البحث",
+    "closeSearch": "إغلاق البحث",
+    "noSearchResults": "لا توجد أدوات تطابق البحث.",
+    "categories": "تصفح حسب الفئة",
+    "popular": "الأدوات الشائعة",
+    "allTools": "جميع الأدوات",
+    "favorites": "المفضلة",
+    "noFavorites": "اضغط النجمة بجانب أي أداة لتظهر هنا.",
+    "recents": "الملفات الأخيرة",
+    "noRecent": "لا يوجد نشاط ملفات بعد.",
+    "filesDescription": "افتح ملف PDF من جهازك. يحفظ السجل أدناه أسماء الملفات وأحجامها وتواريخها، ولا يحفظ نسخًا من المستندات.",
+    "removeRecent": "إزالة {name} من السجل",
+    "clearHistory": "مسح السجل",
+    "confirmHistoryClear": "هل تريد مسح كل عناصر السجل؟ لن تُحذف ملفاتك.",
+    "confirmClear": "مسح جميع العناصر",
+    "cancel": "إلغاء",
+    "loading": "جارٍ التحميل…",
+    "language": "اللغة",
+    "appearance": "المظهر",
+    "theme": {
+      "system": "حسب النظام",
+      "light": "فاتح",
+      "dark": "داكن"
+    },
+    "switchLight": "التبديل إلى الوضع الفاتح",
+    "switchDark": "التبديل إلى الوضع الداكن",
+    "skipToContent": "انتقل إلى المحتوى الرئيسي",
+    "menuOpen": "فتح القائمة",
+    "menuClose": "إغلاق القائمة",
+    "navigation": {
+      "label": "التنقل في مساحة العمل",
+      "home": "الرئيسية",
+      "tools": "الأدوات",
+      "studio": "الاستوديو",
+      "files": "الملفات",
+      "settings": "الإعدادات",
+      "more": "المزيد"
+    }
+  },
   "metadata": {
     "home": {
-      "title": "PDFCraft - أدوات PDF احترافية",
+      "title": "90 PDF - أدوات PDF احترافية",
       "description": "مجاني، خاص، ويعمل داخل المتصفح. دمج وتحرير ومعالجة ملفات PDF دون رفعها إلى أي خوادم."
     },
     "tools": {
@@ -35,7 +87,7 @@
     }
   },
   "common": {
-    "brand": "PDFCraft",
+    "brand": "90 PDF",
     "tagline": "أدوات PDF احترافية - مجانية وخاصة",
     "navigation": {
       "home": "بيت",
@@ -606,8 +658,8 @@
       "clearXmpDesc": "البيانات الوصفية للعنوان والمؤلف والمنتج وتاريخ التعديل",
       "clearPieceInfo": "تنظيف خصائص المحرر الخاص PieceInfo",
       "clearPieceInfoDesc": "العلامات المتبقية وسجلات التعديل من Adobe Acrobat/InDesign",
-      "clearOcProperties": "تجريد طبقات OCProperties المرئية الاختيارية",
-      "clearOcPropertiesDesc": "غالبًا ما تحتوي على علامات مائية ديناميكية غير مرئية لتتبع التسريب",
+      "clearOcProperties": "اشترط خلو المستند من الطبقات الاختيارية",
+      "clearOcPropertiesDesc": "تتوقف العملية عند اكتشاف طبقات. استخدم تسوية الطبقات المرئية لتجنب إظهار المحتوى المخفي.",
       "clearAnnotations": "مسح جميع العلامات والروابط التفاعلية (تنبيه)",
       "clearAnnotationsDesc": "يحذف بشكل دائم الروابط التشعبية ومربعات التعليق وتعليقات الرسم",
       "processButton": "تنفيذ تطهير البيانات العميق",
@@ -931,6 +983,11 @@
       "currentVersion": "الإصدار الحالي",
       "released": "تاريخ الإصدار",
       "releaseNotes": "ملاحظات الإصدار",
+      "noCompatibleRelease": "لا يُوجد تنزيل لهذا الجهاز",
+      "noCompatibleReleaseDesc": "الإصدار الرسمي الحالي لا يتضمن ملف تثبيت لهذه المنصة.",
+      "downloadAndroid": "تنزيل ملف APK لأندرويد",
+      "androidSigningNotice": "إذا أبلغ أندرويد عن اختلاف التوقيع، احفظ نسخة احتياطية من بياناتك قبل إزالة التطبيق المثبّت.",
+      "connectionError": "تعذّر التحقق من الإصدار الرسمي لتطبيق 90 PDF. تأكد من اتصالك وحاول مرة أخرى.",
       "downloadPortable": "تنزيل نسخة Windows المحمولة (ZIP)",
       "downloadInstaller": "تنزيل مثبت Windows (.exe / .msi)",
       "downloadMac": "تنزيل لنظام macOS (.dmg)",
@@ -2404,7 +2461,13 @@
       "flattenForms": "تسوية حقول النموذج",
       "flattenAnnotations": "تسوية التعليقات التوضيحية",
       "flattenButton": "تسوية PDF",
-      "successMessage": "تم تسوية ملف PDF بنجاح!"
+      "successMessage": "تم تسوية ملف PDF بنجاح!",
+      "flattenFormsDesc": "تحويل حقول النماذج إلى محتوى ثابت مع إبقاء مظهرها المحفوظ.",
+      "flattenAnnotationsDesc": "دمج التمييز والملاحظات والأختام المرئية في الصفحات.",
+      "flattenedItems": "العناصر التي سُوّيت:",
+      "noChanges": "لم يُعثر على نماذج أو تعليقات أو طبقات تطابق الخيارات المحددة.",
+      "flattenLayers": "تحويل الطبقات المرئية إلى صور",
+      "flattenLayersDesc": "للمستندات ذات الطبقات الاختيارية فقط. يُحفظ المظهر المرئي، وتصبح الصفحات صورًا لا يُمكن تحديد نصّها."
     },
     "removeMetadata": {
       "uploadLabel": "تحميل ملف PDF",
@@ -3156,13 +3219,13 @@
       "dilationAmount": "نصف قطر تغميق الحروف (التمدد)"
     },
     "certCryptor": {
-      "uploadLabel": "تحميل ملف PDF لتأمينه",
-      "uploadDescription": "قم بسحب وإسقاط ملف PDF هنا لتطبيق ختم شمعي ثلاثي الأبعاد وقفل الشهادة.",
-      "optionsTitle": "أمان الختم الشمعي والشهادات",
-      "processButton": "تنفيذ توقيع الختم الشمعي",
-      "successMessage": "تم تطبيق بصمة الختم الشمعي ثلاثي الأبعاد والتشفير القائم على الشهادة بنجاح!",
-      "waxColor": "نمط الختم الشمعي",
-      "signCoordinates": "موضع التوقيع"
+      "uploadLabel": "اختر ملف PDF",
+      "uploadDescription": "أضف ختمًا بصريًا أو وقّع الملف بشهادتك. الختم وحده لا يوقّع الملف ولا يشفّره.",
+      "optionsTitle": "الختم الشمعي والتوقيع الرقمي",
+      "processButton": "احفظ نسخة مختومة",
+      "successMessage": "أُضيف الختم البصري.",
+      "waxColor": "لون الختم",
+      "signCoordinates": "موضع الختم"
     },
     "passportIdComposer": {
       "uploadLabel": "تحميل صور الهوية",

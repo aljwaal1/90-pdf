@@ -317,3 +317,16 @@ select option {
   body { padding-bottom: var(--app-safe-bottom); }
   .app-mobile-safe-dialog { padding-bottom: calc(var(--app-safe-bottom) + 12px) !important; }
 }
+
+/* Hide fixed hub destinations while a text field owns the mobile keyboard.
+   Tool consoles and the Studio never render this navigation bar. */
+@media (max-width: 767px) {
+  body:has(input:not([type="checkbox"]):not([type="radio"]):focus, textarea:focus, [contenteditable="true"]:focus) [data-workspace-nav] {
+    visibility: hidden;
+  }
+}
+
+/* Use the bundled Arabic text face and platform fonts for the rest. */
+.pdf-workspace-root[lang="ar"] {
+  font-family: var(--font-pdf-arabic, system-ui), sans-serif;
+}

@@ -10,6 +10,58 @@ import { toolContentEn } from './en';
  * Arabic tool content map
  */
 export const toolContentAr: Record<string, ToolContent> = {
+  'pdf-to-html': {
+    title: "تحويل PDF إلى HTML",
+    metaDescription: "تصدير النص القابل للتحديد إلى صفحة HTML بترميز UTF-8 مع فصل الصفحات. لا يعيد إنشاء الصور أو تخطيط المستند.",
+    keywords: ["تحويل", "PDF", "إلى", "HTML"],
+    description: "<p>تصدير النص القابل للتحديد إلى صفحة HTML بترميز UTF-8 مع فصل الصفحات. لا يعيد إنشاء الصور أو تخطيط المستند.</p>",
+    howToUse: [
+      { step: 1, title: "اختر الملف المصدر", description: "اختر الملف المصدر" },
+      { step: 2, title: "حوّل الملف محليًا", description: "حوّل الملف محليًا" },
+      { step: 3, title: "احفظ النتيجة", description: "احفظ النتيجة" },
+    ],
+    useCases: [],
+    faq: [],
+  },
+  'pdf-to-txt': {
+    title: "تحويل PDF إلى نص",
+    metaDescription: "استخراج النص القابل للتحديد إلى ملف نصي بترميز UTF-8. استخدم OCR أولًا للصفحات الممسوحة.",
+    keywords: ["تحويل", "PDF", "إلى", "نص"],
+    description: "<p>استخراج النص القابل للتحديد إلى ملف نصي بترميز UTF-8. استخدم OCR أولًا للصفحات الممسوحة.</p>",
+    howToUse: [
+      { step: 1, title: "اختر الملف المصدر", description: "اختر الملف المصدر" },
+      { step: 2, title: "حوّل الملف محليًا", description: "حوّل الملف محليًا" },
+      { step: 3, title: "احفظ النتيجة", description: "احفظ النتيجة" },
+    ],
+    useCases: [],
+    faq: [],
+  },
+  'pdf-to-csv': {
+    title: "تحويل PDF إلى CSV",
+    metaDescription: "تصدير الجداول المكتشفة إلى CSV. راجع ترتيب الأعمدة والقيم بمقارنتها بالمستند الأصلي.",
+    keywords: ["تحويل", "PDF", "إلى", "CSV"],
+    description: "<p>تصدير الجداول المكتشفة إلى CSV. راجع ترتيب الأعمدة والقيم بمقارنتها بالمستند الأصلي.</p>",
+    howToUse: [
+      { step: 1, title: "اختر الملف المصدر", description: "اختر الملف المصدر" },
+      { step: 2, title: "حوّل الملف محليًا", description: "حوّل الملف محليًا" },
+      { step: 3, title: "احفظ النتيجة", description: "احفظ النتيجة" },
+    ],
+    useCases: [],
+    faq: [],
+  },
+  'html-to-pdf': {
+    title: "تحويل HTML إلى PDF",
+    metaDescription: "إنشاء PDF من نص وبنية ملف HTML محلي، دون تحميل موارده الخارجية.",
+    keywords: ["تحويل", "HTML", "إلى", "PDF"],
+    description: "<p>إنشاء PDF من نص وبنية ملف HTML محلي، دون تحميل موارده الخارجية.</p>",
+    howToUse: [
+      { step: 1, title: "اختر الملف المصدر", description: "اختر الملف المصدر" },
+      { step: 2, title: "حوّل الملف محليًا", description: "حوّل الملف محليًا" },
+      { step: 3, title: "احفظ النتيجة", description: "احفظ النتيجة" },
+    ],
+    useCases: [],
+    faq: [],
+  },
   "pdf-multi-tool": {
     "title": "أداة PDF المتعددة",
     "metaDescription": "محرر PDF شامل: دمج، تقسيم، تنظيم، حذف، تدوير، واستخراج الصفحات في أداة واحدة قوية.",
@@ -3179,7 +3231,7 @@ export const toolContentAr: Record<string, ToolContent> = {
       "تحويل pdf لـ powerpoint",
       "تحويل شرائح pdf"
     ],
-    "description": "\n      <p>تحول هذه الأداة مستندات PDF الخاصة بك إلى عروض PowerPoint تقديمية قابلة للتعديل (PPTX). تتحول كل صفحة PDF إلى شريحة عالية الجودة، مع الحفاظ على التخطيط البصري تماماً.</p>\n      <p>هذه الأداة مثالية لتحويل التقارير أو المذكرات أو أي محتوى PDF إلى صيغة عرض تقديمي. يمكنك اختيار جودة الصورة (DPI) للموازنة بين حجم الملف والوضوح البصري.</p>\n      <p>تتم عملية التحويل محلياً لضمان خصوصية مستنداتك وأمانها.</p>\n    ",
+    "description": "\n      <p>تُصدّر الأداة عرض PowerPoint بصيغة PPTX. تظهر كل صفحة PDF كصورة على شريحة منفصلة. لا يمكن تحرير النصوص أو العناصر الأصلية داخل الصورة.</p>\n      <p>هذه الأداة مثالية لتحويل التقارير أو المذكرات أو أي محتوى PDF إلى صيغة عرض تقديمي. يمكنك اختيار جودة الصورة (DPI) للموازنة بين حجم الملف والوضوح البصري.</p>\n      <p>تتم عملية التحويل محلياً لضمان خصوصية مستنداتك وأمانها.</p>\n    ",
     "howToUse": [
       {
         "step": 1,
@@ -3205,12 +3257,12 @@ export const toolContentAr: Record<string, ToolContent> = {
       },
       {
         "title": "المواد التدريبية",
-        "description": "تحويل وثائق التدريب من صيغة PDF إلى عروض PowerPoint تفاعلية.",
+        "description": "عرض وثائق التدريب بصيغة PDF في مجموعة شرائح.",
         "icon": "book-open"
       },
       {
         "title": "إعادة استخدام المحتوى",
-        "description": "تحويل محتوى PDF الحالي إلى صيغة شرائح قابلة للتعديل لمزيد من التخصيص.",
+        "description": "إعادة استخدام صفحات PDF كصور شرائح وإضافة محتوى جديد في PowerPoint.",
         "icon": "refresh-cw"
       }
     ],
@@ -6022,60 +6074,16 @@ export const toolContentAr: Record<string, ToolContent> = {
     ]
   },
   "timestamp-pdf": {
-    "title": "ختم الوقت لملفات PDF",
-    "metaDescription": "حقن ختم وقت آمن متوافق مع معيار RFC 3161 في مستندات PDF لإثبات وقت الإنشاء وحمايتها من التلاعب.",
-    "keywords": [
-      "ختم الوقت pdf",
-      "معيار rfc 3161",
-      "توثيق الوقت"
-    ],
-    "description": "\n      <p>Timestamp PDF adds RFC 3161 compliant trusted timestamps to your PDF documents using external Time Stamping Authorities (TSA). It provides legally-binding mathematical proof that a document existed in a specific, unaltered state at a precise instant in time.</p>\n      <p>Select from global trusted TSA servers such as DigiCert, Sectigo, SSL.com, FreeTSA, or MeSign. No personal signing certificates are required to secure your documents against future tampering.</p>\n      <p>Supports fully secure local hashing before handshake, guaranteeing absolute document contents remain 100% confidential.</p>\n    ",
-    "howToUse": [
-      {
-        "step": 1,
-        "title": "Upload PDF Document",
-        "description": "Select the target PDF file you want to timestamp."
-      },
-      {
-        "step": 2,
-        "title": "Select TSA Server",
-        "description": "Choose a trusted global Time Stamping Authority from the list."
-      },
-      {
-        "step": 3,
-        "title": "Apply and Timestamp",
-        "description": "Click Timestamp to fetch secure response from TSA and embed the token."
-      }
-    ],
-    "useCases": [
-      {
-        "title": "Intellectual Property",
-        "description": "Establish clear priority proof of patents, drafts, and ideas before public release.",
-        "icon": "lightbulb"
-      },
-      {
-        "title": "Financial Auditing",
-        "description": "Provide certified tamper-proof logging of ledger archives and balance reports.",
-        "icon": "activity"
-      },
-      {
-        "title": "Legal Contracts",
-        "description": "Lock legal agreements with a trusted time proof to avoid backdating arguments.",
-        "icon": "file-check"
-      }
-    ],
+    "title": "ختم الوقت الموثوق لملفات PDF",
+    "metaDescription": "ختم الوقت الموثوق وفق معيار RFC 3161 غير متاح في هذا الإصدار.",
+    "keywords": ["ختم الوقت PDF", "معيار RFC 3161", "جهة ختم الوقت"],
+    "description": "<p>لا يصدر هذا التطبيق أختام وقت موثوقة وفق معيار RFC 3161 في هذا الإصدار، ولا يرسل الملفات أو بصماتها إلى خوادم خارجية.</p>",
+    "howToUse": [],
+    "useCases": [],
     "faq": [
       {
-        "question": "What is a trusted timestamp (RFC 3161)?",
-        "answer": "An RFC 3161 timestamp is a cryptographically signed token issued by a recognized third-party authority (TSA) that links a document hash to a specific, verified clock source."
-      },
-      {
-        "question": "Do I need a digital certificate?",
-        "answer": "No, the cryptographic signature is provided directly by the trusted TSA server, making the process effortless for document owners."
-      },
-      {
-        "question": "Does the TSA see my document contents?",
-        "answer": "Never. The tool only sends a secure SHA-256 hash of your document to the TSA server, keeping your actual document completely private."
+        "question": "ما ختم الوقت الموثوق؟",
+        "answer": "رمز توقّعه جهة معتمدة لربط البصمة الرقمية للمستند بوقت موثوق. ساعة الجهاز وحدها ليست إثباتًا موثوقًا."
       }
     ]
   },

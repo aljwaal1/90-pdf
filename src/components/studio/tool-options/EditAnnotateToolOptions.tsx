@@ -41,10 +41,10 @@ export function EditAnnotateToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '文本颜色替换与染色' : 'Text Color Settings'}
+              {isZh ? 'إعدادات لون النص' : 'Text Color Settings'}
             </label>
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-foreground">{isZh ? '目标替换颜色' : 'Target Color'}</span>
+              <span className="font-medium text-foreground">{isZh ? 'اللون المطلوب' : 'Target Color'}</span>
               <div className="flex items-center gap-2">
                 <input
                   type="color"
@@ -56,12 +56,12 @@ export function EditAnnotateToolOptions({
               </div>
             </div>
             <div className="space-y-1.5 pt-2">
-              <label className="text-xs text-muted-foreground">{isZh ? '染色应用模式' : 'Tint Mode'}</label>
+              <label className="text-xs text-muted-foreground">{isZh ? 'طريقة التلوين' : 'Tint Mode'}</label>
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { id: 'dark', label: isZh ? '深色字替换' : 'Dark Text' },
-                  { id: 'light', label: isZh ? '浅色字反白' : 'Light Text' },
-                  { id: 'custom', label: isZh ? '阈值替换' : 'Threshold' },
+                  { id: 'dark', label: isZh ? 'نص داكن' : 'Dark Text' },
+                  { id: 'light', label: isZh ? 'نص فاتح' : 'Light Text' },
+                  { id: 'custom', label: isZh ? 'العتبة' : 'Threshold' },
                 ].map((m) => (
                   <button
                     key={m.id}
@@ -81,7 +81,7 @@ export function EditAnnotateToolOptions({
             {mode === 'custom' && (
               <div className="space-y-1.5 pt-2">
                 <div className="flex justify-between text-xs">
-                  <span>{isZh ? '灰度识别阈值' : 'Luminance Threshold'}</span>
+                  <span>{isZh ? 'عتبة السطوع' : 'Luminance Threshold'}</span>
                   <span className="font-semibold text-primary">{threshold}</span>
                 </div>
                 <input
@@ -108,10 +108,10 @@ export function EditAnnotateToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '背景底色调整' : 'Background Tint'}
+              {isZh ? 'تلوين الخلفية' : 'Background Tint'}
             </label>
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-foreground">{isZh ? '页面底色 (护眼模式)' : 'Background Color'}</span>
+              <span className="font-medium text-foreground">{isZh ? 'لون الخلفية' : 'Background Color'}</span>
               <div className="flex items-center gap-2">
                 <input
                   type="color"
@@ -124,10 +124,10 @@ export function EditAnnotateToolOptions({
             </div>
             <div className="grid grid-cols-4 gap-1.5 pt-1">
               {[
-                { hex: '#fdf6e2', name: isZh ? '羊皮纸' : 'Parchment' },
-                { hex: '#e8f5e9', name: isZh ? '护眼绿' : 'Soft Green' },
-                { hex: '#e3f2fd', name: isZh ? '柔和蓝' : 'Soft Blue' },
-                { hex: '#ffffff', name: isZh ? '纯白' : 'White' },
+                { hex: '#fdf6e2', name: isZh ? 'رقّ' : 'Parchment' },
+                { hex: '#e8f5e9', name: isZh ? 'أخضر هادئ' : 'Soft Green' },
+                { hex: '#e3f2fd', name: isZh ? 'أزرق هادئ' : 'Soft Blue' },
+                { hex: '#ffffff', name: isZh ? 'أبيض' : 'White' },
               ].map((c) => (
                 <button
                   key={c.hex}
@@ -142,7 +142,7 @@ export function EditAnnotateToolOptions({
             </div>
             <div className="space-y-1.5 pt-2">
               <div className="flex justify-between text-xs">
-                <span>{isZh ? '底色不透明度' : 'Opacity'}</span>
+                <span>{isZh ? 'الشفافية' : 'Opacity'}</span>
                 <span className="font-semibold text-primary">{Math.round(opacity * 100)}%</span>
               </div>
               <input
@@ -161,17 +161,17 @@ export function EditAnnotateToolOptions({
     }
 
     case 'interactive-toc-generator': {
-      const title = options.title || (isZh ? '交互式目录' : 'Interactive Table of Contents');
+      const title = options.title || (isZh ? 'جدول محتويات تفاعلي' : 'Interactive Table of Contents');
       const insertIndex = options.insertIndex ?? 1;
 
       return (
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '交互式带超链接目录生成器' : 'Interactive TOC Generator'}
+              {isZh ? 'إنشاء فهرس تفاعلي' : 'Interactive TOC Generator'}
             </label>
             <div className="space-y-1.5">
-              <label className="text-xs text-foreground font-medium">{isZh ? '目录页大标题' : 'TOC Header Title'}</label>
+              <label className="text-xs text-foreground font-medium">{isZh ? 'عنوان الفهرس' : 'TOC Header Title'}</label>
               <input
                 type="text"
                 value={title}
@@ -180,14 +180,14 @@ export function EditAnnotateToolOptions({
               />
             </div>
             <div className="space-y-1.5 pt-1 text-xs">
-              <label className="text-muted-foreground block mb-1">{isZh ? '目录插入到第几页前' : 'Insert Before Page'}</label>
+              <label className="text-muted-foreground block mb-1">{isZh ? 'إدراج قبل الصفحة' : 'Insert Before Page'}</label>
               <select
                 value={insertIndex}
                 onChange={(e) => onChange('insertIndex', parseInt(e.target.value) || 1)}
                 className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background"
               >
-                <option value={1}>{isZh ? '在第 1 页最前面插入' : 'Insert at Page 1 (Beginning)'}</option>
-                <option value={2}>{isZh ? '在封面后插入 (第 2 页)' : 'Insert after Cover (Page 2)'}</option>
+                <option value={1}>{isZh ? 'الإدراج في أول المستند' : 'Insert at Page 1 (Beginning)'}</option>
+                <option value={2}>{isZh ? 'الإدراج بعد الغلاف' : 'Insert after Cover (Page 2)'}</option>
               </select>
             </div>
           </div>
@@ -203,15 +203,15 @@ export function EditAnnotateToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? 'AI 启发式书签大纲自动生成' : 'Automatic Bookmarks Generator'}
+              {isZh ? 'إنشاء إشارات مرجعية تلقائيًا' : 'Automatic Bookmarks Generator'}
             </label>
             <div className="space-y-1.5">
-              <label className="text-xs text-muted-foreground">{isZh ? '标题检测识别策略' : 'Detection Strategy'}</label>
+              <label className="text-xs text-muted-foreground">{isZh ? 'طريقة الكشف' : 'Detection Strategy'}</label>
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { id: 'font-size', label: isZh ? '依据大字号' : 'Font Size' },
-                  { id: 'bold', label: isZh ? '依据加粗文本' : 'Bold Text' },
-                  { id: 'numbered', label: isZh ? '依据章节目编号' : 'Numbered' },
+                  { id: 'font-size', label: isZh ? 'حجم الخط' : 'Font Size' },
+                  { id: 'bold', label: isZh ? 'الخط العريض' : 'Bold Text' },
+                  { id: 'numbered', label: isZh ? 'الترقيم' : 'Numbered' },
                 ].map((s) => (
                   <button
                     key={s.id}
@@ -230,7 +230,7 @@ export function EditAnnotateToolOptions({
             </div>
             <div className="space-y-1.5 pt-2">
               <div className="flex justify-between text-xs">
-                <span>{isZh ? '最小标题字号判定 (pt)' : 'Min Header Size (pt)'}</span>
+                <span>{isZh ? 'أصغر حجم للعناوين (نقطة)' : 'Min Header Size (pt)'}</span>
                 <span className="font-semibold text-primary">{minFontSize} pt</span>
               </div>
               <input
@@ -260,11 +260,11 @@ export function EditAnnotateToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '批量条码/二维码注入参数' : 'Barcode Injector'}
+              {isZh ? 'إضافة باركود' : 'Barcode Injector'}
             </label>
             <div className="grid grid-cols-3 gap-2">
               {[
-                { id: 'qrcode', label: isZh ? 'QR 二维码' : 'QR Code' },
+                { id: 'qrcode', label: isZh ? 'رمز QR' : 'QR Code' },
                 { id: 'code128', label: 'Code 128' },
                 { id: 'ean13', label: 'EAN-13' },
               ].map((b) => (
@@ -283,7 +283,7 @@ export function EditAnnotateToolOptions({
               ))}
             </div>
             <div className="space-y-1.5 pt-1">
-              <label className="text-xs text-foreground font-medium">{isZh ? '编码文本或网址' : 'Barcode Data'}</label>
+              <label className="text-xs text-foreground font-medium">{isZh ? 'بيانات الباركود' : 'Barcode Data'}</label>
               <input
                 type="text"
                 value={value}
@@ -294,7 +294,7 @@ export function EditAnnotateToolOptions({
             </div>
             <div className="grid grid-cols-2 gap-3 text-xs pt-1">
               <div>
-                <label className="text-muted-foreground block mb-1">{isZh ? '水平位置 X (0-1)' : 'X Pos (0-1)'}</label>
+                <label className="text-muted-foreground block mb-1">{isZh ? 'موضع X (0-1)' : 'X Pos (0-1)'}</label>
                 <input
                   type="number"
                   step="0.05"
@@ -306,7 +306,7 @@ export function EditAnnotateToolOptions({
                 />
               </div>
               <div>
-                <label className="text-muted-foreground block mb-1">{isZh ? '垂直位置 Y (0-1)' : 'Y Pos (0-1)'}</label>
+                <label className="text-muted-foreground block mb-1">{isZh ? 'موضع Y (0-1)' : 'Y Pos (0-1)'}</label>
                 <input
                   type="number"
                   step="0.05"
@@ -332,15 +332,15 @@ export function EditAnnotateToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '签名墨迹与印章画质优化' : 'Signature Ink Optimizer'}
+              {isZh ? 'تحسين حبر التوقيع' : 'Signature Ink Optimizer'}
             </label>
             <div className="space-y-1.5">
-              <label className="text-xs text-muted-foreground">{isZh ? '墨水类型' : 'Ink Type'}</label>
+              <label className="text-xs text-muted-foreground">{isZh ? 'نوع الحبر' : 'Ink Type'}</label>
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { id: 'auto', label: isZh ? '智能自适应' : 'Auto' },
-                  { id: 'blue', label: isZh ? '蓝墨水笔迹' : 'Blue Ink' },
-                  { id: 'black', label: isZh ? '黑墨水印章' : 'Black Ink' },
+                  { id: 'auto', label: isZh ? 'تلقائي' : 'Auto' },
+                  { id: 'blue', label: isZh ? 'حبر أزرق' : 'Blue Ink' },
+                  { id: 'black', label: isZh ? 'حبر أسود' : 'Black Ink' },
                 ].map((k) => (
                   <button
                     key={k.id}
@@ -359,7 +359,7 @@ export function EditAnnotateToolOptions({
             </div>
             <div className="space-y-1.5 pt-2">
               <div className="flex justify-between text-xs">
-                <span>{isZh ? '背景噪点过滤阈值' : 'Noise Filter Threshold'}</span>
+                <span>{isZh ? 'عتبة تصفية الضوضاء' : 'Noise Filter Threshold'}</span>
                 <span className="font-semibold text-primary">{threshold}</span>
               </div>
               <input
@@ -373,7 +373,7 @@ export function EditAnnotateToolOptions({
             </div>
             <div className="space-y-1.5 pt-2">
               <div className="flex justify-between text-xs">
-                <span>{isZh ? '笔画对比度增益' : 'Contrast Booster'}</span>
+                <span>{isZh ? 'تعزيز التباين' : 'Contrast Booster'}</span>
                 <span className="font-semibold text-primary">{contrast}x</span>
               </div>
               <input
@@ -399,15 +399,15 @@ export function EditAnnotateToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '空白页智能检测与移除' : 'Remove Blank Pages'}
+              {isZh ? 'إزالة الصفحات الفارغة' : 'Remove Blank Pages'}
             </label>
             <div className="space-y-1.5">
-              <label className="text-xs text-muted-foreground">{isZh ? '扫描检测范围' : 'Scan Scope'}</label>
+              <label className="text-xs text-muted-foreground">{isZh ? 'نطاق الفحص' : 'Scan Scope'}</label>
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { id: 'all', label: isZh ? '全部页面' : 'All Pages' },
-                  { id: 'even', label: isZh ? '仅偶数背页' : 'Even Backs' },
-                  { id: 'odd', label: isZh ? '仅奇数页' : 'Odd Only' },
+                  { id: 'all', label: isZh ? 'كل الصفحات' : 'All Pages' },
+                  { id: 'even', label: isZh ? 'الصفحات الزوجية الخلفية' : 'Even Backs' },
+                  { id: 'odd', label: isZh ? 'الفردية فقط' : 'Odd Only' },
                 ].map((f) => (
                   <button
                     key={f.id}
@@ -426,7 +426,7 @@ export function EditAnnotateToolOptions({
             </div>
             <div className="space-y-1.5 pt-2">
               <div className="flex justify-between text-xs">
-                <span>{isZh ? '空白度敏感度阈值' : 'Blankness Threshold'}</span>
+                <span>{isZh ? 'عتبة الفراغ' : 'Blankness Threshold'}</span>
                 <span className="font-semibold text-primary">{threshold}%</span>
               </div>
               <input
@@ -439,7 +439,7 @@ export function EditAnnotateToolOptions({
                 className="w-full accent-primary"
               />
               <p className="text-[11px] text-muted-foreground">
-                {isZh ? '数值越高容忍的微小噪点越少，推荐 99%' : 'Higher value detects cleaner pages. 99% recommended.'}
+                {isZh ? 'تكتشف القيمة الأعلى الصفحات الأنقى. يُقترح 99٪.' : 'Higher value detects cleaner pages. 99% recommended.'}
               </p>
             </div>
           </div>
@@ -454,10 +454,10 @@ export function EditAnnotateToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '清除批注与高亮' : 'Remove Annotations'}
+              {isZh ? 'إزالة التعليقات' : 'Remove Annotations'}
             </label>
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-foreground">{isZh ? '彻底清除全部批注与高亮标记' : 'Remove All Annotations'}</span>
+              <span className="font-medium text-foreground">{isZh ? 'إزالة جميع التعليقات' : 'Remove All Annotations'}</span>
               <input
                 type="checkbox"
                 checked={removeAll}
@@ -466,7 +466,7 @@ export function EditAnnotateToolOptions({
               />
             </div>
             <p className="text-[11px] text-muted-foreground">
-              {isZh ? '将清除高亮线、下划线、删除线、便签附注、自由画笔痕迹和图形注释。' : 'Removes highlights, underlines, sticky notes, and stamps.'}
+              {isZh ? 'يحذف التمييز والتسطير والملاحظات والأختام.' : 'Removes highlights, underlines, sticky notes, and stamps.'}
             </p>
           </div>
         </div>

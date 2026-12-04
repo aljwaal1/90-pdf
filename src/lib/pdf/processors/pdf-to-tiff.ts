@@ -5,7 +5,6 @@
  * 1. 24-bit RGB, 8-bit Grayscale, and 1-bit Monochromatic (B&W) output
  * 2. Uncompressed & PackBits (Run-Length Encoding) compression options
  * 3. Exact DPI Resolution tagging (XResolution/YResolution RATIONAL tags)
- * 4. CCITT Group 4 and Monochromatic 1-bit linkage option
  */
 
 import type {
@@ -245,7 +244,7 @@ function compressPackBits(data: Uint8Array): Uint8Array {
 /**
  * Encodes multiple HTML canvases into a single Multi-page TIFF ArrayBuffer
  */
-function encodeMultiPageTIFF(
+export function encodeMultiPageTIFF(
   canvases: HTMLCanvasElement[],
   options: PDFToTIFFOptions
 ): ArrayBuffer {
@@ -353,7 +352,7 @@ function encodeMultiPageTIFF(
     }
 
     // Number of tags in this IFD
-    const numTags = mode === 'color' ? 12 : 10;
+    const numTags = mode === 'color' ? 12 : 11;
     writer.writeUint16(numTags);
 
     // Track offsets to fill later

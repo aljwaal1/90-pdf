@@ -5,6 +5,7 @@
 
 import { tools as allTools } from '@/config/tools';
 import type { ToolCategory } from '@/types/tool';
+import type { PDFProcessor, ProcessOutput } from '@/types/pdf';
 
 export type StudioToolExecutionType = 'in-place' | 'export' | 'append' | 'navigate';
 
@@ -61,33 +62,24 @@ export const EXPORT_TOOL_IDS = new Set([
 export const APPEND_TOOL_IDS = new Set([
   'merge-pdf',
   'alternate-merge',
-  'image-to-pdf',
-  'png-to-pdf',
-  'jpg-to-pdf',
-  'webp-to-pdf',
-  'bmp-to-pdf',
-  'svg-to-pdf',
-  'tiff-to-pdf',
-  'markdown-to-pdf',
-  'json-to-pdf',
-  'txt-to-pdf',
-  'email-to-pdf',
-  'cbz-to-pdf',
-  'djvu-to-pdf',
-  'psd-to-pdf',
 ]);
 
 export const NAVIGATE_TOOL_IDS = new Set([
   'edit-pdf',
   'organize-pdf',
   'pdf-multi-tool',
+  'find-and-redact',
+  'redact-pdf',
+  'smart-data-redactor',
+  'view-metadata',
+  'cert-cryptor',
+
 ]);
 
 export const ZERO_CONFIG_TOOL_IDS = new Set([
   'reverse-pages',
   'repair-pdf',
-  'view-metadata',
-]);
+ ]);
 
 export function isZeroConfigTool(toolId: string): boolean {
   const normId = normalizeStudioToolId(toolId);
@@ -253,7 +245,7 @@ export function normalizeStudioToolId(id: string): string {
 }
 
 // Generate complete Studio tools catalog
-export const STUDIO_TOOLS: StudioToolConfig[] = allTools.map((tool) => {
+export const STUDIO_TOOLS: StudioToolConfig[] = allTools.filter((tool) => !tool.disabled).map((tool) => {
   return {
     id: tool.id,
     slug: tool.slug,
@@ -274,16 +266,41 @@ export function findStudioToolConfig(toolId: string): StudioToolConfig | undefin
 
 export type StudioToolId = string;
 
+
+async function runProcessor(
+  processor: PDFProcessor,
+  files: File[],
+  options: Record<string, any>,
+  signal?: AbortSignal,
+  onProgress?: (progress: number) => void,
+): Promise<ProcessOutput> {
+  const abort = () => processor.cancel();
+  signal?.throwIfAborted();
+  signal?.addEventListener('abort', abort, { once: true });
+  try {
+    const output = await processor.process({ files, options }, onProgress);
+    signal?.throwIfAborted();
+    return output;
+  } finally {
+    signal?.removeEventListener('abort', abort);
+  }
+}
+
+
 /**
  * Executes a studio in-place operation on the in-memory document file
  */
 export async function executeStudioOperation(
   file: File,
   rawToolId: string,
-  options: Record<string, any> = {}
+  options: Record<string, any> = {},
+  signal?: AbortSignal,
+  onProgress?: (progress: number) => void,
 ): Promise<Blob> {
   const toolId = normalizeStudioToolId(rawToolId);
-  let processor: any;
+  const mode = getToolExecutionType(toolId);
+  if (mode !== 'in-place' && mode !== 'append') throw new Error('Open the dedicated tool to run this action.');
+  let processor: PDFProcessor;
 
   switch (toolId) {
     case 'rotate-pdf': {
@@ -386,7 +403,11 @@ export async function executeStudioOperation(
       processor = new BookmarkProcessor();
       break;
     }
-    case 'table-of-contents':
+    case 'table-of-contents': {
+      const { TableOfContentsProcessor } = await import('@/lib/pdf/processors/table-of-contents');
+      processor = new TableOfContentsProcessor();
+      break;
+    }
     case 'interactive-toc-generator': {
       const { InteractiveTocGeneratorProcessor } = await import('@/lib/pdf/processors/interactive-toc-generator');
       processor = new InteractiveTocGeneratorProcessor();
@@ -418,8 +439,8 @@ export async function executeStudioOperation(
       break;
     }
     case 'text-color': {
-      const { InvertColorsProcessor } = await import('@/lib/pdf/processors/invert-colors');
-      processor = new InvertColorsProcessor();
+      const { TextColorProcessor } = await import('@/lib/pdf/processors/text-color');
+      processor = new TextColorProcessor();
       break;
     }
     case 'edit-metadata': {
@@ -529,8 +550,12 @@ export async function executeStudioOperation(
       processor = new EncryptPDFProcessor();
       break;
     }
-    case 'remove-restrictions':
     case 'decrypt-pdf': {
+      const { DecryptPDFProcessor } = await import('@/lib/pdf/processors/decrypt');
+      processor = new DecryptPDFProcessor();
+      break;
+    }
+    case 'remove-restrictions': {
       const { RemoveRestrictionsProcessor } = await import('@/lib/pdf/processors/remove-restrictions');
       processor = new RemoveRestrictionsProcessor();
       break;
@@ -611,8 +636,12 @@ export async function executeStudioOperation(
       processor = new ExtractPagesPDFProcessor();
       break;
     }
-    case 'merge-pdf':
     case 'alternate-merge': {
+      const { AlternateMergePDFProcessor } = await import('@/lib/pdf/processors/alternate-merge');
+      processor = new AlternateMergePDFProcessor();
+      break;
+    }
+    case 'merge-pdf': {
       const { MergePDFProcessor } = await import('@/lib/pdf/processors/merge');
       processor = new MergePDFProcessor();
       break;
@@ -626,28 +655,19 @@ export async function executeStudioOperation(
     ? [file, ...options.additionalFiles]
     : [file];
 
-  const output = await processor.process({
-    files: inputFiles,
-    options,
-  });
+  const output = await runProcessor(processor, inputFiles, options, signal, onProgress);
 
   if (!output.success || !output.result) {
     throw new Error(output.error?.message || 'Operation failed');
   }
 
-  if (Array.isArray(output.result)) {
-    if (output.result.length !== 1 || !(output.result[0] instanceof Blob)) {
-      throw new Error('This operation produced multiple files. Use the dedicated export tool to save every result.');
-    }
-    if (output.result[0].size === 0) throw new Error('The PDF processor returned an empty file.');
-    return output.result[0];
-  }
+  const files = Array.isArray(output.result) ? output.result : [output.result];
+  if (files.length !== 1) throw new Error('This action produced separate files. Open the dedicated tool to save every result.');
+  const result = files[0];
+  const prefix = result instanceof Blob ? await result.slice(0, 1024).text() : '';
+  if (!prefix.includes('%PDF-')) throw new Error('The operation did not produce a valid PDF document.');
+  return result;
 
-  if (!(output.result instanceof Blob)) {
-    throw new Error('The operation did not produce a valid PDF document.');
-  }
-  if (output.result.size === 0) throw new Error('The PDF processor returned an empty file.');
-  return output.result;
 }
 
 /**
@@ -656,11 +676,13 @@ export async function executeStudioOperation(
 export async function executeStudioExport(
   file: File,
   rawToolId: string,
-  options: Record<string, any> = {}
+  options: Record<string, any> = {},
+  signal?: AbortSignal,
+  onProgress?: (progress: number) => void,
 ): Promise<{ blob: Blob; filename: string }> {
   const toolId = normalizeStudioToolId(rawToolId);
   const baseName = file.name.replace(/\.pdf$/i, '');
-  let processor: any;
+  let processor: PDFProcessor;
   let targetExtension = 'bin';
 
   switch (toolId) {
@@ -684,24 +706,16 @@ export async function executeStudioExport(
     }
     case 'pdf-to-image':
     case 'pdf-to-jpg':
-    case 'pdf-to-webp': {
-      const { PDFToImageProcessor } = await import('@/lib/pdf/processors/pdf-to-image');
-      processor = new PDFToImageProcessor();
-      targetExtension = 'zip';
-      break;
-    }
-    case 'pdf-to-png': {
-      const { PDFToImageProcessor } = await import('@/lib/pdf/processors/pdf-to-image');
-      processor = new PDFToImageProcessor();
-      options = { ...options, format: 'png' };
-      targetExtension = 'zip';
-      break;
-    }
+    case 'pdf-to-webp':
+    case 'pdf-to-png':
     case 'pdf-to-bmp': {
       const { PDFToImageProcessor } = await import('@/lib/pdf/processors/pdf-to-image');
       processor = new PDFToImageProcessor();
-      options = { ...options, format: 'bmp' };
-      targetExtension = 'zip';
+      const explicitFormat = toolId !== 'pdf-to-image' ? toolId.slice(7) : null;
+      const selected = explicitFormat || options.format || 'png';
+      const format = selected === 'jpg' ? 'jpeg' : selected;
+      options = { ...options, format };
+      targetExtension = format === 'jpeg' ? 'jpg' : format;
       break;
     }
     case 'pdf-to-tiff': {
@@ -786,10 +800,7 @@ export async function executeStudioExport(
       throw new Error(`Unsupported studio export tool: ${toolId}`);
   }
 
-  const output = await processor.process({
-    files: [file],
-    options,
-  });
+  const output = await runProcessor(processor, [file], options, signal, onProgress);
 
   if (!output.success || !output.result) {
     throw new Error(output.error?.message || 'Export failed');
@@ -811,8 +822,8 @@ export async function executeStudioExport(
       }
       const name = item instanceof File && item.name
         ? item.name
-        : `${baseName}_converted_${index + 1}.${targetExtension}`;
-      archive.file(`${index + 1}_${name.replace(/[\\/]/g, '_')}`, item);
+        : `${baseName}_converted_${index + 1}.${output.filename?.split('.').pop() || targetExtension}`;
+      archive.file(`${index + 1}_${name.replace(/[\\/]/g, '_')}`, await item.arrayBuffer());
     }
     return {
       blob: await archive.generateAsync({ type: 'blob' }),
@@ -837,6 +848,6 @@ export async function executeStudioExport(
 
   return {
     blob: finalBlob,
-    filename: `${baseName}_converted.${targetExtension}`,
+    filename: (finalBlob instanceof File && finalBlob.name ? finalBlob.name : output.filename)?.replace(/[\\/]/g, '_') || `${baseName}_converted.${targetExtension}`,
   };
 }

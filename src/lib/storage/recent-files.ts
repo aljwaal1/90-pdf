@@ -14,7 +14,8 @@ export interface RecentFile {
   toolName?: string;
 }
 
-const STORAGE_KEY = 'pdfcraft_recent_files';
+export const RECENT_FILES_KEY = 'pdfcraft_recent_files';
+export const RECENT_FILES_EVENT = 'pdfcraft-recent-files-change';
 const MAX_RECENT_FILES = 10;
 
 /**
@@ -46,11 +47,14 @@ export function getRecentFiles(): RecentFile[] {
   if (!isLocalStorageAvailable()) return [];
   
   try {
-    const stored = localStorage.getItem(STORAGE_KEY);
+    const stored = localStorage.getItem(RECENT_FILES_KEY);
     if (!stored) return [];
     
     const files = JSON.parse(stored) as RecentFile[];
-    return Array.isArray(files) ? files : [];
+    return Array.isArray(files) ? files.filter(file => file != null &&
+      typeof file.id === 'string' && typeof file.name === 'string' &&
+      typeof file.toolUsed === 'string' && typeof file.processedAt === 'string' &&
+      Number.isFinite(file.size) && file.size >= 0).slice(0, MAX_RECENT_FILES) : [];
   } catch {
     return [];
   }
@@ -87,7 +91,8 @@ export function addRecentFile(
     // Add new file at the beginning
     const updated = [newFile, ...filtered].slice(0, MAX_RECENT_FILES);
     
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    localStorage.setItem(RECENT_FILES_KEY, JSON.stringify(updated));
+    window.dispatchEvent(new Event(RECENT_FILES_EVENT));
     return newFile;
   } catch {
     return newFile;
@@ -103,7 +108,8 @@ export function removeRecentFile(id: string): void {
   try {
     const files = getRecentFiles();
     const updated = files.filter((f) => f.id !== id);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    localStorage.setItem(RECENT_FILES_KEY, JSON.stringify(updated));
+    window.dispatchEvent(new Event(RECENT_FILES_EVENT));
   } catch {
     // Silently fail
   }
@@ -116,7 +122,8 @@ export function clearRecentFiles(): void {
   if (!isLocalStorageAvailable()) return;
   
   try {
-    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(RECENT_FILES_KEY);
+    window.dispatchEvent(new Event(RECENT_FILES_EVENT));
   } catch {
     // Silently fail
   }
@@ -126,11 +133,11 @@ export function clearRecentFiles(): void {
  * Format file size for display
  */
 export function formatFileSize(bytes: number): string {
-  if (bytes === 0) return '0 B';
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   
   const units = ['B', 'KB', 'MB', 'GB'];
   const k = 1024;
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  const i = Math.max(0, Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(k))));
   
   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${units[i]}`;
 }

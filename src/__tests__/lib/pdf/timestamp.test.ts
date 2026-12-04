@@ -56,6 +56,14 @@ describe('TimestampPDFProcessor', () => {
     });
   });
 
+  it('does not emit a fake trusted timestamp or contact an external TSA', async () => {
+    const file = await createRealPDFFile('doc.pdf');
+    const result = await processor.process({ files: [file], options: { tsaServer: 'MeSign' } });
+    expect(result.success).toBe(false);
+    expect(result.result).toBeUndefined();
+    expect(result.error?.message).toContain('No file was changed or sent.');
+  });
+
   describe('factory helper', () => {
     it('should create independent TimestampPDFProcessor instances', () => {
       const p1 = createTimestampProcessor();

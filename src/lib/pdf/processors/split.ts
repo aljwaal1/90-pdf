@@ -56,7 +56,7 @@ export class SplitPDFProcessor extends BasePDFProcessor {
     }
 
     // Validate we have at least one range
-    if (!splitOptions.ranges || splitOptions.ranges.length === 0) {
+    if (!Array.isArray(splitOptions.ranges) || splitOptions.ranges.length === 0) {
       return this.createErrorOutput(
         PDFErrorCode.INVALID_OPTIONS,
         'At least one page range is required for splitting.',
@@ -132,8 +132,14 @@ export class SplitPDFProcessor extends BasePDFProcessor {
         
         if (pymupdf && typeof pymupdf.splitPdf === 'function') {
           this.updateProgress(20, 'Using high-fidelity engine for splitting...');
-          const blobs = await pymupdf.splitPdf(file, splitOptions.ranges);
+          const blobs: Blob[] = await pymupdf.splitPdf(file, splitOptions.ranges);
           
+          if (this.checkCancelled()) {
+            return this.createErrorOutput(PDFErrorCode.PROCESSING_CANCELLED, 'Processing was cancelled.');
+          }
+          if (blobs.length !== splitOptions.ranges.length || blobs.some(blob => !blob.size)) {
+            throw new Error('The alternate splitting engine returned incomplete results.');
+          }
           for (let i = 0; i < blobs.length; i++) {
             const range = splitOptions.ranges[i];
             outputBlobs.push(blobs[i]);
@@ -145,7 +151,9 @@ export class SplitPDFProcessor extends BasePDFProcessor {
           throw new Error('PyMuPDF split not available');
         }
       } catch (pymupdfErr) {
-        console.warn('PyMuPDF split failed or not available, falling back to pdf-lib:', pymupdfErr);
+        console.warn('High-fidelity splitting unavailable; using pdf-lib.');
+        outputBlobs.length = 0;
+        outputFilenames.length = 0;
         
         // Fallback to pdf-lib (original logic)
         for (let i = 0; i < splitOptions.ranges.length; i++) {
@@ -239,7 +247,11 @@ function validatePageRanges(ranges: PageRange[], totalPages: number): string | n
   for (let i = 0; i < ranges.length; i++) {
     const range = ranges[i];
 
-    // Check for valid range values
+    // Check exact, finite bounds before interpolation by the WASM engine
+    // or iterating pages in the fallback.
+    if (!range || !Number.isSafeInteger(range.start) || !Number.isSafeInteger(range.end)) {
+      return `Range ${i + 1}: Page numbers must be whole numbers.`;
+    }
     if (range.start < 1) {
       return `Range ${i + 1}: Start page must be at least 1.`;
     }
@@ -299,22 +311,18 @@ function generateSplitFilename(
  */
 export function parsePageRanges(rangeString: string, totalPages: number): PageRange[] {
   const ranges: PageRange[] = [];
-  const parts = rangeString.split(',').map(s => s.trim()).filter(s => s.length > 0);
-
-  for (const part of parts) {
-    if (part.includes('-')) {
-      const [startStr, endStr] = part.split('-').map(s => s.trim());
-      const start = parseInt(startStr, 10);
-      const end = parseInt(endStr, 10);
-
-      if (!isNaN(start) && !isNaN(end)) {
-        ranges.push({ start, end });
-      }
-    } else {
-      const pageNum = parseInt(part, 10);
-      if (!isNaN(pageNum)) {
-        ranges.push({ start: pageNum, end: pageNum });
-      }
+  const normalized = rangeString
+    .replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 0x660))
+    .replace(/[۰-۹]/g, digit => String(digit.charCodeAt(0) - 0x6f0))
+    .replace(/[‐‑‒–—−]/g, '-');
+  for (const part of normalized.split(/[,،]/)) {
+    const match = /^(\d+)(?:\s*-\s*(\d+))?$/.exec(part.trim());
+    if (!match) continue;
+    const start = Number(match[1]);
+    const end = match[2] ? Number(match[2]) : start;
+    if (Number.isSafeInteger(start) && Number.isSafeInteger(end) &&
+        start >= 1 && end >= start && end <= totalPages) {
+      ranges.push({ start, end });
     }
   }
 
@@ -326,6 +334,7 @@ export function parsePageRanges(rangeString: string, totalPages: number): PageRa
  */
 export function createSplitEveryNPages(totalPages: number, n: number): PageRange[] {
   const ranges: PageRange[] = [];
+  if (!Number.isSafeInteger(n) || n < 1 || !Number.isSafeInteger(totalPages)) return ranges;
 
   for (let start = 1; start <= totalPages; start += n) {
     const end = Math.min(start + n - 1, totalPages);
@@ -365,7 +374,8 @@ export function createSplitByEvenOdd(totalPages: number): { odd: PageRange[], ev
  * Create ranges to split PDF into N equal parts
  */
 export function createSplitNTimes(totalPages: number, n: number): PageRange[] {
-  if (n <= 0 || n > totalPages) {
+  if (!Number.isSafeInteger(totalPages) || totalPages < 1) return [];
+  if (!Number.isSafeInteger(n) || n <= 0 || n > totalPages) {
     return [{ start: 1, end: totalPages }];
   }
 

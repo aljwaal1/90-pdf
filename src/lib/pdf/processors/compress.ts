@@ -15,6 +15,7 @@ import { PDFErrorCode } from '@/types/pdf';
 import { logger } from '@/lib/utils/logger';
 import { BasePDFProcessor } from '../processor';
 import { loadPyMuPDF } from '../pymupdf-loader';
+import { loadPdfLib } from '../loader';
 
 /**
  * Compression quality levels
@@ -114,6 +115,7 @@ function resolvePublicAssetPath(assetPath: string): string {
  */
 export class CompressPDFProcessor extends BasePDFProcessor {
   private worker: Worker | null = null;
+  private abortWorker: (() => void) | null = null;
 
   /**
    * Process PDF file and compress it
@@ -148,16 +150,17 @@ export class CompressPDFProcessor extends BasePDFProcessor {
       // Read file as ArrayBuffer
       const arrayBuffer = await file.arrayBuffer();
       const originalSize = arrayBuffer.byteLength;
-
-      if (this.checkCancelled()) {
-        return this.createErrorOutput(
-          PDFErrorCode.PROCESSING_CANCELLED,
-          'Processing was cancelled.'
-        );
+      const pdfLib = await loadPdfLib();
+      const original = await pdfLib.PDFDocument.load(arrayBuffer, { updateMetadata: false });
+      const pageCount = original.getPageCount();
+      if (pageCount === 0) {
+        return this.createErrorOutput(PDFErrorCode.PDF_MALFORMED, 'Cannot compress a document without pages.');
       }
 
+      if (this.checkCancelled()) {
+        return this.createErrorOutput(PDFErrorCode.PROCESSING_CANCELLED, 'Processing was cancelled.');
+      }
       this.updateProgress(10, 'Starting compression...');
-
       let result: { pdfBytes: ArrayBuffer; compressedSize: number };
 
       // Choose compression method based on algorithm
@@ -171,7 +174,7 @@ export class CompressPDFProcessor extends BasePDFProcessor {
         case 'standard':
         default:
           // First, compress PDF structure with coherentpdf worker
-          result = await this.compressWithWorker(arrayBuffer, compressOptions);
+          result = await this.compressWithWorker(arrayBuffer.slice(0), compressOptions);
 
           // If optimizeImages is enabled, additionally compress images with PyMuPDF
           // Skip image optimization for small files (<500KB) to prevent icon/vector corruption,
@@ -183,7 +186,8 @@ export class CompressPDFProcessor extends BasePDFProcessor {
           if (shouldOptimizeImages) {
             this.updateProgress(70, 'Optimizing images...');
             try {
-              result = await this.optimizeImagesWithPyMuPDF(result.pdfBytes, compressOptions);
+              const candidate = await this.optimizeImagesWithPyMuPDF(result.pdfBytes, compressOptions);
+              if (candidate.compressedSize < result.compressedSize) result = candidate;
             } catch (optimizationError) {
               // Degrade gracefully to worker-only output if PyMuPDF is unavailable.
               logger.warn(
@@ -205,11 +209,17 @@ export class CompressPDFProcessor extends BasePDFProcessor {
         );
       }
 
-      const compressedSize = result.compressedSize;
+      const validated = await pdfLib.PDFDocument.load(result.pdfBytes, { updateMetadata: false });
+      if (validated.getPageCount() !== pageCount) {
+        throw new Error('The compressor changed the number of pages.');
+      }
+      // Preserve source bytes when the compressor cannot make them smaller,
+      // unless the user requested metadata removal (never return it then).
+      const reduced = result.pdfBytes.byteLength < originalSize;
+      const outputBytes = reduced || compressOptions.removeMetadata ? result.pdfBytes : arrayBuffer;
+      const compressedSize = outputBytes.byteLength;
       const compressionRatio = ((originalSize - compressedSize) / originalSize * 100).toFixed(1);
-
-      // Create blob from the result
-      const blob = new Blob([result.pdfBytes], { type: 'application/pdf' });
+      const blob = new Blob([outputBytes], { type: 'application/pdf' });
 
       this.updateProgress(100, 'Complete!');
 
@@ -219,14 +229,19 @@ export class CompressPDFProcessor extends BasePDFProcessor {
       return this.createSuccessOutput(blob, outputFilename, {
         originalSize,
         compressedSize,
+        reduced,
+        unchanged: !reduced && !compressOptions.removeMetadata,
+        pageCount,
         compressionRatio: `${compressionRatio}%`,
         algorithm: compressOptions.algorithm,
         quality: compressOptions.quality,
       });
 
     } catch (error) {
-      // Clean up worker on error
       this.terminateWorker();
+      if (this.checkCancelled()) {
+        return this.createErrorOutput(PDFErrorCode.PROCESSING_CANCELLED, 'Processing was cancelled.');
+      }
 
       if (error instanceof Error && error.message.includes('encrypt')) {
         return this.createErrorOutput(
@@ -252,48 +267,36 @@ export class CompressPDFProcessor extends BasePDFProcessor {
     options: CompressPDFOptions
   ): Promise<{ pdfBytes: ArrayBuffer; compressedSize: number }> {
     return new Promise((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout>;
+      const finish = (error?: Error, value?: { pdfBytes: ArrayBuffer; compressedSize: number }) => {
+        clearTimeout(timer);
+        this.terminateWorker();
+        this.abortWorker = null;
+        if (error || !value) reject(error ?? new Error('Worker returned no PDF.'));
+        else resolve(value);
+      };
+      this.abortWorker = () => finish(new Error('Compression was cancelled.'));
+      timer = setTimeout(() => finish(new Error('Compression timed out.')), 5 * 60 * 1000);
       try {
         this.worker = new Worker(resolvePublicAssetPath('/workers/compress.worker.js'));
-
         this.worker.onmessage = (e: MessageEvent<WorkerMessage>) => {
           const data = e.data;
-
           if (data.status === 'progress') {
-            // Map worker progress (20-100) to overall progress (10-95)
-            const mappedProgress = 10 + (data.progress / 100) * 85;
-            this.updateProgress(mappedProgress, 'Compressing PDF...');
+            this.updateProgress(10 + (data.progress / 100) * 55, 'Compressing PDF...');
           } else if (data.status === 'success') {
-            this.terminateWorker();
-            resolve({
-              pdfBytes: data.pdfBytes,
-              compressedSize: data.compressedSize,
-            });
+            finish(undefined, { pdfBytes: data.pdfBytes, compressedSize: data.pdfBytes.byteLength });
           } else if (data.status === 'error') {
-            this.terminateWorker();
-            reject(new Error(data.message));
+            finish(new Error(data.message));
           }
         };
-
-        this.worker.onerror = (error) => {
-          this.terminateWorker();
-          reject(new Error(`Worker error: ${error.message}`));
-        };
-
-        // Send data to worker
-        this.worker.postMessage(
-          {
-            command: 'compress',
-            pdfData: pdfData,
-            options: {
-              quality: options.quality,
-              removeMetadata: options.removeMetadata,
-            },
-          },
-          [pdfData]
-        );
+        this.worker.onerror = error => finish(new Error(`Worker error: ${error.message}`));
+        this.worker.postMessage({
+          command: 'compress',
+          pdfData,
+          options: { quality: options.quality, removeMetadata: options.removeMetadata },
+        }, [pdfData]);
       } catch (error) {
-        this.terminateWorker();
-        reject(error);
+        finish(error instanceof Error ? error : new Error('Could not start compression.'));
       }
     });
   }
@@ -412,7 +415,7 @@ export class CompressPDFProcessor extends BasePDFProcessor {
    */
   cancel(): void {
     super.cancel();
-    this.terminateWorker();
+    this.abortWorker?.();
   }
 
   /**

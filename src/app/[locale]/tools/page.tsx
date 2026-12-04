@@ -28,11 +28,11 @@ interface ToolsPageProps {
   params: Promise<{ locale: string }>;
 }
 
-function ToolsPageFallback() {
+function ToolsPageFallback({ label }: { label: string }) {
   return (
     <div className="min-h-screen flex items-center justify-center">
       <div className="animate-pulse text-[hsl(var(--color-muted-foreground))]">
-        Loading...
+        {label}
       </div>
     </div>
   );
@@ -43,6 +43,8 @@ export default async function ToolsPage({ params }: ToolsPageProps) {
 
   // Enable static rendering
   setRequestLocale(locale);
+
+  const workspace = await getTranslations('workspace');
 
   // Get localized content for tools
   const { tools } = await import('@/config/tools');
@@ -62,7 +64,7 @@ export default async function ToolsPage({ params }: ToolsPageProps) {
   // Note: searchParams are handled client-side in ToolsPageClient
   // because static export doesn't support server-side searchParams
   return (
-    <Suspense fallback={<ToolsPageFallback />}>
+    <Suspense fallback={<ToolsPageFallback label={workspace('loading')} />}>
       <ToolsPageClient locale={locale as Locale} localizedToolContent={localizedToolContent} />
     </Suspense>
   );

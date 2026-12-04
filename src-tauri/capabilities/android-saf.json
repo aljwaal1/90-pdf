@@ -1,0 +1,22 @@
+{
+  "identifier": "android-saf",
+  "description": "Android user-selected document operations only; do not grant directory, delete, or public storage permissions",
+  "windows": [
+    "main"
+  ],
+  "platforms": [
+    "android"
+  ],
+  "permissions": [
+    "android-fs:allow-show-open-file-picker",
+    "android-fs:allow-show-save-file-picker",
+    "android-fs:allow-get-file-byte-length",
+    "android-fs:allow-read-file",
+    "android-fs:allow-write-file",
+    "android-fs:allow-open-write-file-stream",
+    "android-fs:allow-show-view-file-app-chooser",
+    "android-fs:allow-show-share-file-app-chooser",
+    "android-fs:allow-get-metadata",
+    "android-fs:allow-open-read-file-stream"
+  ]
+}

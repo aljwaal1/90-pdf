@@ -86,3 +86,6 @@ public/libreoffice-wasm/soffice.data.bin
 src-tauri/target/
 
 yarn.lock
+# OCR runtime copied from pinned npm dependencies by postinstall
+/public/ocr/runtime/
+/public/ocr/models/*.traineddata.gz

@@ -83,6 +83,8 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
 
   const getAssetLabel = (asset: ReleaseAsset): string => {
     switch (asset.platformType) {
+      case 'android-apk':
+        return getMsg('downloadAndroid', 'Download APK');
       case 'windows-portable':
         return getMsg('downloadPortable', 'Windows 便携版 (ZIP)');
       case 'windows-installer':
@@ -98,8 +100,8 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     }
   };
 
-  const handleDownload = async (asset: ReleaseAsset, useMirror = false) => {
-    const url = useMirror && asset.mirrorDownloadUrl ? asset.mirrorDownloadUrl : asset.browserDownloadUrl;
+  const handleDownload = async (asset: ReleaseAsset) => {
+    const url = asset.browserDownloadUrl;
     setDownloadNotice({
       status: 'opening',
       text: getMsg('openingBrowser', '正在打开系统浏览器...'),
@@ -192,7 +194,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 {getMsg('errorTitle', '无法检查更新')}
               </h3>
               <p className="text-xs text-[hsl(var(--color-muted-foreground))] max-w-sm">
-                {result.error}
+                {getMsg('connectionError', 'Could not verify an official 90 PDF release. Check your connection and try again.')}
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
@@ -221,14 +223,14 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             </div>
             <div className="space-y-1">
               <h3 className="text-base font-semibold text-[hsl(var(--color-foreground))]">
-                {getMsg('latest', 'You are up to date!')}
+                {result?.release && !result.matchedAssets.primary
+                  ? getMsg('noCompatibleRelease', 'No download for this device')
+                  : getMsg('latest', 'You are up to date!')}
               </h3>
               <p className="text-sm text-[hsl(var(--color-muted-foreground))]">
-                {getMsg(
-                  'latestDesc',
-                  'PDFCraft is currently at the latest version ({version}).',
-                  { version: result?.currentVersion || '' }
-                )}
+                {result?.release && !result.matchedAssets.primary
+                  ? getMsg('noCompatibleReleaseDesc', 'The current official release does not provide an installer for this platform.')
+                  : getMsg('latestDesc', '90 PDF is currently at the latest version ({version}).', { version: result?.currentVersion || '' })}
               </p>
             </div>
             <div className="pt-2">
@@ -363,26 +365,10 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 </div>
               )}
 
-              {/* Fast mirror option */}
-              {result.matchedAssets.primary?.mirrorDownloadUrl && (
-                <div className="flex items-center justify-center gap-3 pt-0.5 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => handleDownload(result.matchedAssets.primary!, true)}
-                    className="text-[hsl(var(--color-primary))] hover:underline inline-flex items-center gap-1 font-medium py-1 px-2 rounded hover:bg-[hsl(var(--color-primary))/0.08] transition-colors"
-                  >
-                    <span>{getMsg('mirrorDownload', '⚡ 国内高速镜像通道下载')}</span>
-                  </button>
-                  <span className="text-[hsl(var(--color-border))]">|</span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopyLink(result.matchedAssets.primary!.mirrorDownloadUrl!)}
-                    className="text-[hsl(var(--color-muted-foreground))] hover:text-[hsl(var(--color-foreground))] hover:underline inline-flex items-center gap-1 py-1 px-1.5 transition-colors"
-                  >
-                    <Copy className="h-3 w-3" />
-                    <span>{getMsg('copyMirrorLink', '复制镜像直链')}</span>
-                  </button>
-                </div>
+              {result.matchedAssets.primary?.platformType === 'android-apk' && (
+                <p className="text-sm text-[hsl(var(--color-muted-foreground))]">
+                  {getMsg('androidSigningNotice', 'If Android reports a signing mismatch, back up your data before removing any installed version.')}
+                </p>
               )}
 
               {/* Toggle all assets */}

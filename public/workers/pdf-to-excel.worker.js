@@ -45,50 +45,35 @@ import io
 import js
 
 def convert_pdf_to_excel(input_bytes, options=None):
-    try:
-        # Handle JsProxy input (Uint8Array)
-        if hasattr(input_bytes, "to_py"):
-            input_bytes = input_bytes.to_py().tobytes()
-        
-        doc = fitz.open(stream=input_bytes, filetype="pdf")
-        output = io.BytesIO()
-        
-        # Check if we found any tables
-        found_tables = False
-        
-        # Create Excel writer
-        with pd.ExcelWriter(output, engine='openpyxl') as writer:
-            for page_num, page in enumerate(doc):
-                # Using PyMuPDF's find_tables
-                tabs = page.find_tables()
-                if tabs.tables:
-                    start_row = 0
-                    sheet_name = f"Page {page_num + 1}"
-                    
-                    # Iterate through identified tables
-                    for i, tab in enumerate(tabs):
-                        try:
-                            # tab.to_pandas() returns a pandas DataFrame
-                            df = tab.to_pandas()
-                            
-                            # Write to sheet
-                            df.to_excel(writer, sheet_name=sheet_name, startrow=start_row, index=False)
-                            
-                            # Add spacing between tables
-                            start_row += len(df) + 2
-                            found_tables = True
-                        except Exception as e:
-                            print(f"Error extracting table {i} on page {page_num}: {e}")
-            
-            if not found_tables:
-                # Create info sheet if no tables found
-                pd.DataFrame(["No tables detected in this PDF."]).to_excel(writer, sheet_name="Info", index=False, header=False)
+    if hasattr(input_bytes, "to_py"):
+        input_bytes = input_bytes.to_py().tobytes()
 
-        return output.getvalue()
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        raise e
+    # Find genuine tables first. Blank/scan-only input should never be
+    # advertised as a successful XLSX with a placeholder "Info" sheet.
+    pages = []
+    with fitz.open(stream=input_bytes, filetype="pdf") as doc:
+        for index, page in enumerate(doc):
+            frames = [tab.to_pandas() for tab in page.find_tables().tables]
+            if frames:
+                pages.append((index, frames))
+
+    if not pages:
+        raise ValueError("No readable tables were found. For scanned PDFs, run OCR before exporting to Excel.")
+
+    output = io.BytesIO()
+    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        for index, frames in pages:
+            row = 0
+            name = f"Page {index + 1}"
+            for frame in frames:
+                frame.to_excel(writer, sheet_name=name, startrow=row, index=False)
+                row += len(frame) + 2
+            # Imported table text is data, never an Excel formula.
+            for cells in writer.sheets[name].iter_rows():
+                for cell in cells:
+                    if cell.data_type == "f":
+                        cell.data_type = "s"
+    return output.getvalue()
 `);
 
     return pyodide;

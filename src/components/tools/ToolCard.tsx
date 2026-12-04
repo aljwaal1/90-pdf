@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { Tool, ToolCategory } from '@/types/tool';
 import { Card } from '@/components/ui/Card';
-import { ArrowUpRight } from 'lucide-react';
+
 import { getToolIcon } from '@/config/icons';
 import { FavoriteButton } from '@/components/ui/FavoriteButton';
 
@@ -56,53 +56,25 @@ export function ToolCard({ tool, locale, className = '', localizedContent }: Too
 
   return (
     <div className={`relative group ${className}`} data-testid="tool-card">
-      <Card
-        className="h-full glass-card hover:bg-[hsl(var(--color-card))/0.8] transition-all duration-300 hover:shadow-xl hover:-translate-y-1 relative overflow-hidden border-[hsl(var(--color-border))/0.6]"
-        data-testid="tool-card-container"
-      >
-        <Link href={toolUrl} aria-label={toolName} className="absolute inset-0 z-0 rounded-[var(--radius-lg)] focus-visible:outline focus-visible:outline-4 focus-visible:outline-blue-500" />
-        <div className="absolute top-0 right-0 p-3 z-10">
-          <FavoriteButton toolId={tool.id} size="sm" />
-        </div>
-        <div className="absolute top-0 right-10 p-4 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-          <ArrowUpRight className="w-5 h-5 text-[hsl(var(--color-primary))]" />
-        </div>
-
-        <div className="relative pointer-events-none flex flex-col h-full">
-          <div className="flex items-start gap-4 mb-4">
-            {/* Tool Icon */}
-            <div
-              className="flex-shrink-0 w-14 h-14 rounded-2xl bg-gradient-to-br from-[hsl(var(--color-primary)/0.1)] to-[hsl(var(--color-accent)/0.1)] flex items-center justify-center group-hover:scale-110 transition-transform duration-300"
-              data-testid="tool-card-icon"
-              aria-hidden="true"
-            >
-              <IconComponent className="w-7 h-7 text-[hsl(var(--color-primary))]" data-icon={tool.icon} />
-            </div>
+      <Card className="relative min-h-24 border-[hsl(var(--color-border))] p-3 sm:p-4" data-testid="tool-card-container">
+        <Link href={toolUrl} aria-label={toolName}
+          className="absolute inset-0 z-0 rounded-[var(--radius-lg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(var(--color-ring))]" />
+        <div className="pointer-events-none relative grid grid-cols-[2.4rem_minmax(0,1fr)_2.75rem] items-start gap-2">
+          <div className="grid size-9 place-items-center rounded-lg bg-[hsl(var(--color-primary)/0.12)] text-[hsl(var(--color-primary))]"
+            data-testid="tool-card-icon" aria-hidden="true">
+            <IconComponent className="size-5" data-icon={tool.icon} />
           </div>
-
-          {/* Tool Info */}
-          <div className="flex-1 min-w-0">
-            <h3
-              className="text-lg font-bold text-[hsl(var(--color-card-foreground))] truncate mb-2 group-hover:text-[hsl(var(--color-primary))] transition-colors"
-              data-testid="tool-card-name"
-            >
+          <div className="min-w-0">
+            <h3 className="mb-1 text-[0.975rem] font-bold leading-snug [overflow-wrap:anywhere]" data-testid="tool-card-name">
               {toolName}
             </h3>
-            <p
-              className="text-sm text-[hsl(var(--color-muted-foreground))] line-clamp-2 leading-relaxed"
-              data-testid="tool-card-description"
-            >
+            <p className="line-clamp-2 text-sm leading-normal text-[hsl(var(--color-muted-foreground))]" data-testid="tool-card-description">
               {description}
             </p>
+            <p className="mt-1 text-xs text-[hsl(var(--color-muted-foreground))]">{categoryName}</p>
           </div>
-
-          <div className="mt-4 pt-4 border-t border-[hsl(var(--color-border)/0.5)] flex items-center justify-between text-xs text-[hsl(var(--color-muted-foreground))]">
-            <span className="font-medium bg-[hsl(var(--color-secondary)/0.5)] px-2 py-1 rounded-md">
-              {categoryName}
-            </span>
-            <span className="group-hover:translate-x-1 transition-transform duration-300 text-[hsl(var(--color-primary))] font-medium opacity-0 group-hover:opacity-100">
-              {t('common.buttons.next') || 'Try now'} {/* Using Next as dummy or keep Try now if no key */}
-            </span>
+          <div className="pointer-events-auto relative z-10">
+            <FavoriteButton toolId={tool.id} size="lg" />
           </div>
         </div>
       </Card>

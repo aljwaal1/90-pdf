@@ -7,7 +7,8 @@ import { ProcessingProgress, ProcessingStatus } from '../ProcessingProgress';
 import { DownloadButton } from '../DownloadButton';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { configurePdfjsWorker } from '@/lib/pdf/loader';
+import { loadPdfjs } from '@/lib/pdf/loader';
+import { isVisuallyBlank, measurePageInk } from '@/lib/pdf/utils/blank-page';
 import { removeBlankPages } from '@/lib/pdf/processors/remove-blank-pages';
 import type { ProcessOutput } from '@/types/pdf';
 import { 
@@ -27,7 +28,8 @@ import {
 
 interface PageInfo {
   pageNumber: number;
-  entropy: number;
+  ink: number;
+  hasStructuralContent: boolean;
   dataUrl: string;
   aspectRatio: number;
 }
@@ -60,44 +62,15 @@ export function RemoveBlankPagesTool({ className = '' }: RemoveBlankPagesToolPro
 
   const cancelledRef = useRef(false);
 
-  // Helper: calculate Shannon entropy on imageData
-  const calculateEntropy = (imageData: ImageData): number => {
-    const data = imageData.data;
-    const totalPixels = data.length / 4;
-    const histogram = new Float32Array(256);
-    
-    for (let i = 0; i < data.length; i += 4) {
-      const r = data[i];
-      const g = data[i + 1];
-      const b = data[i + 2];
-      const gray = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
-      histogram[gray]++;
-    }
-
-    let entropy = 0;
-    const eps = 1e-10;
-    
-    for (let i = 0; i < 256; i++) {
-      const prob = histogram[i] / totalPixels;
-      if (prob > 0) {
-        entropy -= prob * Math.log2(prob + eps);
-      }
-    }
-    return entropy;
-  };
-
-  // Check if a page is considered blank (auto + override)
-  const isPageBlankAuto = (entropy: number, currentThreshold: number): boolean => {
-    const entropyLimit = (100 - currentThreshold) * 0.02;
-    return entropy < Math.max(0.01, entropyLimit);
-  };
+  const isPageBlankAuto = (page: PageInfo, threshold: number) =>
+    isVisuallyBlank(page.ink, threshold, page.hasStructuralContent);
 
   const isPageRemoved = useCallback((page: PageInfo) => {
     const override = userOverrides[page.pageNumber];
     if (override !== undefined) {
       return override;
     }
-    return isPageBlankAuto(page.entropy, threshold);
+    return isPageBlankAuto(page, threshold);
   }, [userOverrides, threshold]);
 
   /**
@@ -111,44 +84,56 @@ export function RemoveBlankPagesTool({ className = '' }: RemoveBlankPagesToolPro
     setError(null);
     setResult(null);
 
+    let loadingTask: ReturnType<Awaited<ReturnType<typeof loadPdfjs>>['getDocument']> | undefined;
     try {
-      const pdfjsLib = await import('pdfjs-dist');
-      configurePdfjsWorker(pdfjsLib);
+      const pdfjsLib = await loadPdfjs();
 
       const arrayBuffer = await selectedFile.arrayBuffer();
-      const pdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      loadingTask = pdfjsLib.getDocument({ data: arrayBuffer, isEvalSupported: false });
+      const pdfDoc = await loadingTask.promise;
       const totalPages = pdfDoc.numPages;
 
       const loadedPages: PageInfo[] = [];
 
       for (let i = 1; i <= totalPages; i++) {
         const page = await pdfDoc.getPage(i);
-        const viewport = page.getViewport({ scale: 0.3 }); // Small preview for faster rendering
+        const original = page.getViewport({ scale: 1 });
+        const scale = Math.min(.55, 960 / Math.max(original.width, original.height));
+        const viewport = page.getViewport({ scale });
 
         const canvas = document.createElement('canvas');
-        const context = canvas.getContext('2d');
-        
-        if (context) {
-          canvas.width = viewport.width;
-          canvas.height = viewport.height;
+        try {
+          const context = canvas.getContext('2d', { willReadFrequently: true });
+          if (!context) throw new Error('Cannot render the PDF on this device.');
+          canvas.width = Math.max(1, Math.ceil(viewport.width));
+          canvas.height = Math.max(1, Math.ceil(viewport.height));
 
           await page.render({
             canvasContext: context,
-            viewport: viewport,
+            viewport,
+            background: '#ffffff',
           }).promise;
 
-          const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
-          const entropy = calculateEntropy(imageData);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.6);
+          const [text, annotations] = await Promise.all([
+            page.getTextContent(), page.getAnnotations(),
+          ]);
+          const ink = measurePageInk(context.getImageData(0, 0, canvas.width, canvas.height));
+          const hasStructuralContent =
+            text.items.some(item => 'str' in item && item.str.trim().length > 0) ||
+            annotations.length > 0;
 
           loadedPages.push({
             pageNumber: i,
-            entropy,
-            dataUrl,
+            ink,
+            hasStructuralContent,
+            dataUrl: canvas.toDataURL('image/jpeg', 0.6),
             aspectRatio: viewport.width / viewport.height,
           });
+        } finally {
+          canvas.width = canvas.height = 0;
+          page.cleanup();
         }
-        
+
         setAnalyzingProgress(Math.round((i / totalPages) * 100));
         // Progressive update for responsive loading feel
         setPages([...loadedPages]);
@@ -157,6 +142,7 @@ export function RemoveBlankPagesTool({ className = '' }: RemoveBlankPagesToolPro
       console.error(err);
       setError(err instanceof Error ? err.message : 'Failed to analyze PDF pages.');
     } finally {
+      await loadingTask?.destroy().catch(() => undefined);
       setIsAnalyzing(false);
     }
   };
@@ -173,7 +159,7 @@ export function RemoveBlankPagesTool({ className = '' }: RemoveBlankPagesToolPro
     const page = pages.find(p => p.pageNumber === pageNumber);
     if (!page) return;
 
-    const autoIsBlank = isPageBlankAuto(page.entropy, threshold);
+    const autoIsBlank = isPageBlankAuto(page, threshold);
     const currentlyRemoved = isPageRemoved(page);
 
     setUserOverrides(prev => ({
@@ -482,7 +468,7 @@ export function RemoveBlankPagesTool({ className = '' }: RemoveBlankPagesToolPro
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-6 [perspective:1000px] py-4">
               {displayedPages.map((page) => {
-                const autoIsBlank = isPageBlankAuto(page.entropy, threshold);
+                const autoIsBlank = isPageBlankAuto(page, threshold);
                 const removed = isPageRemoved(page);
                 const override = userOverrides[page.pageNumber];
                 
@@ -653,10 +639,6 @@ function PageCard({ page, isRemoved, isAutoBlank, isManualKeep, isManualRemove, 
           {t('removeBlankPages.pageNumberLabel', { num: page.pageNumber })}
         </span>
         
-        {/* Entropy Tag */}
-        <span className="text-[9px] font-medium text-zinc-400 font-mono tracking-tighter" title={`Shannon Entropy: ${page.entropy.toFixed(4)}`}>
-          {t('removeBlankPages.entropyLabel', { val: page.entropy.toFixed(3) })}
-        </span>
       </div>
 
       {/* Floating Badge Indicator (Top Right) */}

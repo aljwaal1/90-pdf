@@ -13,6 +13,7 @@ import type {
 } from '@/types/pdf';
 import { PDFErrorCode } from '@/types/pdf';
 import { BasePDFProcessor } from '../processor';
+import { isTauri } from '@/lib/tauri-bridge';
 
 /**
  * DJVU to PDF options
@@ -53,6 +54,12 @@ export class DJVUToPDFProcessor extends BasePDFProcessor {
     ): Promise<ProcessOutput> {
         this.reset();
         this.onProgress = onProgress;
+        // The existing browser decoder is a remotely loaded executable. It
+        // is not part of this Android/desktop application's trusted bundle.
+        if (isTauri()) {
+            return this.createErrorOutput(PDFErrorCode.WORKER_FAILED,
+                'DjVu conversion is not available in the installed app. Use a trusted local DjVu-to-PDF converter.');
+        }
 
         const { files, options } = input;
         const djvuOptions: Required<DJVUToPDFOptions> = {

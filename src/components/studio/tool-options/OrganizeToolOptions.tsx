@@ -49,14 +49,14 @@ export function OrganizeToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '拆分模式' : 'Split Mode'}
+              {isZh ? 'طريقة التقسيم' : 'Split Mode'}
             </label>
             <div className="grid grid-cols-2 gap-2">
               {[
-                { id: 'ranges', label: isZh ? '自定义区间' : 'Custom Ranges', desc: isZh ? '如 1-3, 5-8' : 'e.g. 1-3, 5-8' },
-                { id: 'everyN', label: isZh ? '每隔 N 页' : 'Every N Pages', desc: isZh ? '均匀切分' : 'Even split' },
-                { id: 'all', label: isZh ? '提取所有单页' : 'All Single Pages', desc: isZh ? '每页独立' : 'Each page separate' },
-                { id: 'evenOdd', label: isZh ? '奇偶页拆分' : 'Even / Odd', desc: isZh ? '分离奇偶' : 'Odd / Even' },
+                { id: 'ranges', label: isZh ? 'نطاقات مخصصة' : 'Custom Ranges', desc: isZh ? 'مثل 1-3، 5-8' : 'e.g. 1-3, 5-8' },
+                { id: 'everyN', label: isZh ? 'كل عدد محدد من الصفحات' : 'Every N Pages', desc: isZh ? 'أجزاء متساوية' : 'Even split' },
+                { id: 'all', label: isZh ? 'صفحات منفردة' : 'All Single Pages', desc: isZh ? 'كل صفحة في ملف' : 'Each page separate' },
+                { id: 'evenOdd', label: isZh ? 'فردية / زوجية' : 'Even / Odd', desc: isZh ? 'فردية / زوجية' : 'Odd / Even' },
               ].map((m) => (
                 <button
                   key={m.id}
@@ -77,17 +77,17 @@ export function OrganizeToolOptions({
             {splitMode === 'ranges' && (
               <div className="space-y-1.5 pt-2">
                 <label className="text-xs font-medium text-foreground">
-                  {isZh ? '页码区间表达式' : 'Page Range Expression'}
+                  {isZh ? 'تحديد نطاق الصفحات' : 'Page Range Expression'}
                 </label>
                 <input
                   type="text"
                   value={rangeInput}
                   onChange={(e) => onChange('rangeInput', e.target.value)}
-                  placeholder={isZh ? '例如: 1-3, 5, 7-10' : 'e.g. 1-3, 5, 7-10'}
+                  placeholder={isZh ? 'مثل 1-3، 5، 7-10' : 'e.g. 1-3, 5, 7-10'}
                   className="w-full px-3 py-2 text-xs rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary/40"
                 />
                 <p className="text-[11px] text-muted-foreground">
-                  {isZh ? `文档共 ${totalPages} 页，用逗号分隔多个区间` : `Total ${totalPages} pages. Separate with commas`}
+                  {isZh ? `عدد الصفحات ${totalPages}. افصل النطاقات بفواصل.` : `Total ${totalPages} pages. Separate with commas`}
                 </p>
               </div>
             )}
@@ -95,8 +95,8 @@ export function OrganizeToolOptions({
             {splitMode === 'everyN' && (
               <div className="space-y-1.5 pt-2">
                 <div className="flex justify-between text-xs">
-                  <span className="font-medium text-foreground">{isZh ? '每隔几页拆为一个文档' : 'Pages Per Chunk'}</span>
-                  <span className="font-semibold text-primary">{splitCount} {isZh ? '页' : 'pages'}</span>
+                  <span className="font-medium text-foreground">{isZh ? 'عدد الصفحات في الجزء' : 'Pages Per Chunk'}</span>
+                  <span className="font-semibold text-primary">{splitCount} {isZh ? 'صفحات' : 'pages'}</span>
                 </div>
                 <input
                   type="range"
@@ -111,12 +111,12 @@ export function OrganizeToolOptions({
 
             {splitMode === 'evenOdd' && (
               <div className="space-y-1.5 pt-2">
-                <label className="text-xs font-medium text-foreground">{isZh ? '输出范围' : 'Output Target'}</label>
+                <label className="text-xs font-medium text-foreground">{isZh ? 'الصفحات المخرجة' : 'Output Target'}</label>
                 <div className="grid grid-cols-3 gap-2">
                   {[
-                    { id: 'both', label: isZh ? '两者都导出' : 'Both' },
-                    { id: 'odd', label: isZh ? '仅奇数页' : 'Odd Only' },
-                    { id: 'even', label: isZh ? '仅偶数页' : 'Even Only' },
+                    { id: 'both', label: isZh ? 'كلاهما' : 'Both' },
+                    { id: 'odd', label: isZh ? 'فردية فقط' : 'Odd Only' },
+                    { id: 'even', label: isZh ? 'زوجية فقط' : 'Even Only' },
                   ].map((o) => (
                     <button
                       key={o.id}
@@ -147,7 +147,7 @@ export function OrganizeToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '分割方向与比例' : 'Divide Direction & Ratio'}
+              {isZh ? 'اتجاه التقسيم ونسبته' : 'Divide Direction & Ratio'}
             </label>
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -159,7 +159,7 @@ export function OrganizeToolOptions({
                     : 'border-border/60 hover:bg-muted/50'
                 }`}
               >
-                {isZh ? '垂直左右对半' : 'Vertical (Left / Right)'}
+                {isZh ? 'عمودي (يسار / يمين)' : 'Vertical (Left / Right)'}
               </button>
               <button
                 type="button"
@@ -170,12 +170,12 @@ export function OrganizeToolOptions({
                     : 'border-border/60 hover:bg-muted/50'
                 }`}
               >
-                {isZh ? '水平上下对半' : 'Horizontal (Top / Bottom)'}
+                {isZh ? 'أفقي (أعلى / أسفل)' : 'Horizontal (Top / Bottom)'}
               </button>
             </div>
             <div className="space-y-1.5 pt-2">
               <div className="flex justify-between text-xs">
-                <span>{isZh ? '分割线位置' : 'Split Ratio'}</span>
+                <span>{isZh ? 'نسبة التقسيم' : 'Split Ratio'}</span>
                 <span className="font-semibold text-primary">{Math.round(splitRatio * 100)}%</span>
               </div>
               <input
@@ -202,7 +202,7 @@ export function OrganizeToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '单页拼接排列' : 'Combine Direction'}
+              {isZh ? 'اتجاه الدمج' : 'Combine Direction'}
             </label>
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -214,7 +214,7 @@ export function OrganizeToolOptions({
                     : 'border-border/60 hover:bg-muted/50'
                 }`}
               >
-                {isZh ? '垂直纵向长图' : 'Vertical Stack'}
+                {isZh ? 'كدس عمودي' : 'Vertical Stack'}
               </button>
               <button
                 type="button"
@@ -225,12 +225,12 @@ export function OrganizeToolOptions({
                     : 'border-border/60 hover:bg-muted/50'
                 }`}
               >
-                {isZh ? '水平横向长图' : 'Horizontal Strip'}
+                {isZh ? 'شريط أفقي' : 'Horizontal Strip'}
               </button>
             </div>
             <div className="space-y-1.5 pt-2">
               <div className="flex justify-between text-xs">
-                <span>{isZh ? '页面间距' : 'Page Spacing'}</span>
+                <span>{isZh ? 'فواصل الصفحات' : 'Page Spacing'}</span>
                 <span className="font-semibold text-primary">{spacing} pt</span>
               </div>
               <input
@@ -243,7 +243,7 @@ export function OrganizeToolOptions({
               />
             </div>
             <div className="flex items-center justify-between pt-2 text-xs">
-              <span>{isZh ? '画板底色' : 'Background Color'}</span>
+              <span>{isZh ? 'لون الخلفية' : 'Background Color'}</span>
               <div className="flex items-center gap-2">
                 <input
                   type="color"
@@ -269,11 +269,11 @@ export function OrganizeToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '网格行列设置' : 'Grid Dimensions'}
+              {isZh ? 'أبعاد الشبكة' : 'Grid Dimensions'}
             </label>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="text-xs text-muted-foreground block mb-1">{isZh ? '行数 (Rows)' : 'Rows'}</label>
+                <label className="text-xs text-muted-foreground block mb-1">{isZh ? 'صفوف' : 'Rows'}</label>
                 <input
                   type="number"
                   min="1"
@@ -284,7 +284,7 @@ export function OrganizeToolOptions({
                 />
               </div>
               <div>
-                <label className="text-xs text-muted-foreground block mb-1">{isZh ? '列数 (Cols)' : 'Cols'}</label>
+                <label className="text-xs text-muted-foreground block mb-1">{isZh ? 'أعمدة' : 'Cols'}</label>
                 <input
                   type="number"
                   min="1"
@@ -297,7 +297,7 @@ export function OrganizeToolOptions({
             </div>
             <div className="space-y-1.5 pt-2">
               <div className="flex justify-between text-xs">
-                <span>{isZh ? '页边距' : 'Page Margin'}</span>
+                <span>{isZh ? 'هامش الصفحة' : 'Page Margin'}</span>
                 <span className="font-semibold text-primary">{margin} pt</span>
               </div>
               <input
@@ -311,7 +311,7 @@ export function OrganizeToolOptions({
             </div>
             <div className="space-y-1.5 pt-2">
               <div className="flex justify-between text-xs">
-                <span>{isZh ? '单元格间距' : 'Grid Spacing'}</span>
+                <span>{isZh ? 'تباعد الشبكة' : 'Grid Spacing'}</span>
                 <span className="font-semibold text-primary">{spacing} pt</span>
               </div>
               <input
@@ -339,14 +339,14 @@ export function OrganizeToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '小册子装订拼版' : 'Booklet Layout'}
+              {isZh ? 'تخطيط الكتيب' : 'Booklet Layout'}
             </label>
             <div className="space-y-2">
-              <label className="text-xs text-muted-foreground block">{isZh ? '拼版格式' : 'Grid Mode'}</label>
+              <label className="text-xs text-muted-foreground block">{isZh ? 'نمط الشبكة' : 'Grid Mode'}</label>
               <div className="grid grid-cols-2 gap-2">
                 {[
-                  { id: '1x2', label: isZh ? '1x2 骑马订 (双页并排)' : '1x2 Saddle Stitch' },
-                  { id: '2x2', label: isZh ? '2x2 四联微型折页' : '2x2 Mini Folio' },
+                  { id: '1x2', label: isZh ? '1×2 طيّ وسطي' : '1x2 Saddle Stitch' },
+                  { id: '2x2', label: isZh ? '2×2 كتيب صغير' : '2x2 Mini Folio' },
                 ].map((m) => (
                   <button
                     key={m.id}
@@ -365,7 +365,7 @@ export function OrganizeToolOptions({
             </div>
             <div className="grid grid-cols-2 gap-3 pt-2">
               <div>
-                <label className="text-xs text-muted-foreground block mb-1">{isZh ? '纸张尺寸' : 'Paper Size'}</label>
+                <label className="text-xs text-muted-foreground block mb-1">{isZh ? 'حجم الورق' : 'Paper Size'}</label>
                 <select
                   value={paperSize}
                   onChange={(e) => onChange('paperSize', e.target.value)}
@@ -377,20 +377,20 @@ export function OrganizeToolOptions({
                 </select>
               </div>
               <div>
-                <label className="text-xs text-muted-foreground block mb-1">{isZh ? '装订纸张方向' : 'Orientation'}</label>
+                <label className="text-xs text-muted-foreground block mb-1">{isZh ? 'الاتجاه' : 'Orientation'}</label>
                 <select
                   value={orientation}
                   onChange={(e) => onChange('orientation', e.target.value)}
                   className="w-full px-2 py-1.5 text-xs rounded-lg border border-border bg-background"
                 >
-                  <option value="landscape">{isZh ? '横向 (推荐)' : 'Landscape'}</option>
-                  <option value="portrait">{isZh ? '纵向' : 'Portrait'}</option>
+                  <option value="landscape">{isZh ? 'أفقي' : 'Landscape'}</option>
+                  <option value="portrait">{isZh ? 'عمودي' : 'Portrait'}</option>
                 </select>
               </div>
             </div>
             <div className="space-y-1.5 pt-2">
               <div className="flex justify-between text-xs">
-                <span>{isZh ? '装订缝留白 (Padding)' : 'Gutter Padding'}</span>
+                <span>{isZh ? 'هامش التجليد' : 'Gutter Padding'}</span>
                 <span className="font-semibold text-primary">{padding} pt</span>
               </div>
               <input
@@ -416,34 +416,34 @@ export function OrganizeToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '证件照平铺冲印拼版' : 'Photo Prepress Tiling'}
+              {isZh ? 'توزيع الصور للطباعة' : 'Photo Prepress Tiling'}
             </label>
             <div className="space-y-2">
-              <label className="text-xs text-muted-foreground">{isZh ? '照片规格' : 'Photo Spec'}</label>
+              <label className="text-xs text-muted-foreground">{isZh ? 'مواصفات الصورة' : 'Photo Spec'}</label>
               <select
                 value={photoSpec}
                 onChange={(e) => onChange('photoSpec', e.target.value)}
                 className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-border bg-background"
               >
-                <option value="1-inch">{isZh ? '1寸证件照 (25×35mm)' : '1 Inch (25×35mm)'}</option>
-                <option value="2-inch">{isZh ? '2寸证件照 (35×49mm)' : '2 Inch (35×49mm)'}</option>
-                <option value="passport">{isZh ? '护照/签证标准 (33×48mm)' : 'Passport (33×48mm)'}</option>
+                <option value="1-inch">{isZh ? 'بوصة واحدة (25×35 مم)' : '1 Inch (25×35mm)'}</option>
+                <option value="2-inch">{isZh ? 'بوصتان (35×49 مم)' : '2 Inch (35×49mm)'}</option>
+                <option value="passport">{isZh ? 'جواز سفر (33×48 مم)' : 'Passport (33×48mm)'}</option>
               </select>
             </div>
             <div className="space-y-2">
-              <label className="text-xs text-muted-foreground">{isZh ? '冲印相纸规格' : 'Photo Paper'}</label>
+              <label className="text-xs text-muted-foreground">{isZh ? 'ورق الصور' : 'Photo Paper'}</label>
               <select
                 value={paperSize}
                 onChange={(e) => onChange('paperSize', e.target.value)}
                 className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-border bg-background"
               >
-                <option value="6-inch">{isZh ? '6寸相纸 (102×152mm)' : '6 Inch Paper'}</option>
-                <option value="a4">{isZh ? 'A4 照片纸' : 'A4 Photo Paper'}</option>
+                <option value="6-inch">{isZh ? 'ورق 6 بوصات' : '6 Inch Paper'}</option>
+                <option value="a4">{isZh ? 'ورق صور A4' : 'A4 Photo Paper'}</option>
               </select>
             </div>
             <div className="space-y-1.5 pt-2">
               <div className="flex justify-between text-xs">
-                <span>{isZh ? '裁切线间距' : 'Cutting Gap'}</span>
+                <span>{isZh ? 'فاصل القص' : 'Cutting Gap'}</span>
                 <span className="font-semibold text-primary">{gapPt} pt</span>
               </div>
               <input
@@ -471,11 +471,11 @@ export function OrganizeToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '无损切片裁剪范围' : 'Lossless Slicer Area'}
+              {isZh ? 'منطقة التقسيم دون فقد' : 'Lossless Slicer Area'}
             </label>
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="text-muted-foreground block mb-1">{isZh ? '水平起点 (X)' : 'Slice X'}</label>
+                <label className="text-muted-foreground block mb-1">{isZh ? 'موضع X' : 'Slice X'}</label>
                 <input
                   type="number"
                   step="0.05"
@@ -487,7 +487,7 @@ export function OrganizeToolOptions({
                 />
               </div>
               <div>
-                <label className="text-muted-foreground block mb-1">{isZh ? '垂直起点 (Y)' : 'Slice Y'}</label>
+                <label className="text-muted-foreground block mb-1">{isZh ? 'موضع Y' : 'Slice Y'}</label>
                 <input
                   type="number"
                   step="0.05"
@@ -499,7 +499,7 @@ export function OrganizeToolOptions({
                 />
               </div>
               <div>
-                <label className="text-muted-foreground block mb-1">{isZh ? '切片宽度比例' : 'Slice Width'}</label>
+                <label className="text-muted-foreground block mb-1">{isZh ? 'عرض الجزء' : 'Slice Width'}</label>
                 <input
                   type="number"
                   step="0.05"
@@ -511,7 +511,7 @@ export function OrganizeToolOptions({
                 />
               </div>
               <div>
-                <label className="text-muted-foreground block mb-1">{isZh ? '切片高度比例' : 'Slice Height'}</label>
+                <label className="text-muted-foreground block mb-1">{isZh ? 'ارتفاع الجزء' : 'Slice Height'}</label>
                 <input
                   type="number"
                   step="0.05"
@@ -529,27 +529,27 @@ export function OrganizeToolOptions({
     }
 
     case 'passport-id-composer': {
-      const watermark = options.watermark || (isZh ? '仅供业务办理' : 'For Official Use Only');
+      const watermark = options.watermark || (isZh ? 'للاستخدام الرسمي فقط' : 'For Official Use Only');
       const layout = options.layout || 'single-page';
 
       return (
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '证件拼排参数' : 'ID Composer Options'}
+              {isZh ? 'خيارات تجميع الهوية' : 'ID Composer Options'}
             </label>
             <div className="space-y-1.5">
-              <label className="text-xs text-foreground font-medium">{isZh ? '防滥用专属水印' : 'Watermark Text'}</label>
+              <label className="text-xs text-foreground font-medium">{isZh ? 'نص العلامة المائية' : 'Watermark Text'}</label>
               <input
                 type="text"
                 value={watermark}
                 onChange={(e) => onChange('watermark', e.target.value)}
-                placeholder={isZh ? '如: 仅供办理XX业务使用' : 'e.g. FOR COPY ONLY'}
+                placeholder={isZh ? 'مثل: نسخة فقط' : 'e.g. FOR COPY ONLY'}
                 className="w-full px-3 py-2 text-xs rounded-lg border border-border bg-background"
               />
             </div>
             <div className="space-y-1.5 pt-1">
-              <label className="text-xs text-muted-foreground">{isZh ? '排版版面' : 'Layout Mode'}</label>
+              <label className="text-xs text-muted-foreground">{isZh ? 'نمط التخطيط' : 'Layout Mode'}</label>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -560,7 +560,7 @@ export function OrganizeToolOptions({
                       : 'border-border/60 hover:bg-muted/50'
                   }`}
                 >
-                  {isZh ? '单页正反面同页' : 'Front & Back (1 Page)'}
+                  {isZh ? 'وجه وظهر (صفحة واحدة)' : 'Front & Back (1 Page)'}
                 </button>
                 <button
                   type="button"
@@ -571,7 +571,7 @@ export function OrganizeToolOptions({
                       : 'border-border/60 hover:bg-muted/50'
                   }`}
                 >
-                  {isZh ? '多卡片标准排列' : 'Multi-Cards Grid'}
+                  {isZh ? 'شبكة بطاقات متعددة' : 'Multi-Cards Grid'}
                 </button>
               </div>
             </div>
@@ -588,11 +588,11 @@ export function OrganizeToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '双栏文献重排参数' : 'Two-Column Reflow'}
+              {isZh ? 'إعادة توزيع العمودين' : 'Two-Column Reflow'}
             </label>
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs">
-                <span>{isZh ? '中缝分栏位置' : 'Middle Gap Ratio'}</span>
+                <span>{isZh ? 'نسبة الفاصل الأوسط' : 'Middle Gap Ratio'}</span>
                 <span className="font-semibold text-primary">{Math.round(middleGapRatio * 100)}%</span>
               </div>
               <input
@@ -606,7 +606,7 @@ export function OrganizeToolOptions({
               />
             </div>
             <div className="pt-2 flex items-center justify-between text-xs">
-              <span>{isZh ? '横向优先阅读流' : 'Horizontal Reading Flow'}</span>
+              <span>{isZh ? 'اتجاه القراءة الأفقي' : 'Horizontal Reading Flow'}</span>
               <input
                 type="checkbox"
                 checked={horizontalReading}
@@ -631,14 +631,14 @@ export function OrganizeToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '书脊厚度装订计算器' : 'Spine Bookbinder'}
+              {isZh ? 'تجليد كعب الكتاب' : 'Spine Bookbinder'}
             </label>
             <div className="p-3 rounded-lg bg-primary/10 border border-primary/20 flex justify-between items-center text-xs">
-              <span className="font-medium text-primary">{isZh ? '预计书脊厚度' : 'Estimated Spine Width'}:</span>
+              <span className="font-medium text-primary">{isZh ? 'سمك الكعب التقديري' : 'Estimated Spine Width'}:</span>
               <span className="font-mono text-base font-bold text-primary">{spineThicknessMm} mm</span>
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs text-foreground font-medium">{isZh ? '书名 (印于书脊)' : 'Book Title'}</label>
+              <label className="text-xs text-foreground font-medium">{isZh ? 'عنوان الكتاب' : 'Book Title'}</label>
               <input
                 type="text"
                 value={bookTitle}
@@ -648,7 +648,7 @@ export function OrganizeToolOptions({
             </div>
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="text-muted-foreground block mb-1">{isZh ? '内页总页数' : 'Page Count'}</label>
+                <label className="text-muted-foreground block mb-1">{isZh ? 'عدد الصفحات' : 'Page Count'}</label>
                 <input
                   type="number"
                   min="4"
@@ -658,16 +658,16 @@ export function OrganizeToolOptions({
                 />
               </div>
               <div>
-                <label className="text-muted-foreground block mb-1">{isZh ? '纸张克重 (GSM)' : 'Paper GSM'}</label>
+                <label className="text-muted-foreground block mb-1">{isZh ? 'وزن الورق غ/م²' : 'Paper GSM'}</label>
                 <select
                   value={paperGsm}
                   onChange={(e) => onChange('paperGsm', parseInt(e.target.value) || 80)}
                   className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background"
                 >
-                  <option value={70}>{isZh ? '70g 普通道林纸' : '70 GSM Woodfree'}</option>
-                  <option value={80}>{isZh ? '80g 标准复印纸' : '80 GSM Standard'}</option>
-                  <option value={100}>{isZh ? '100g 加厚纸' : '100 GSM Heavyweight'}</option>
-                  <option value={120}>{isZh ? '120g 铜版纸' : '120 GSM Coated'}</option>
+                  <option value={70}>{isZh ? '70 غ/م²' : '70 GSM Woodfree'}</option>
+                  <option value={80}>{isZh ? '80 غ/م² قياسي' : '80 GSM Standard'}</option>
+                  <option value={100}>{isZh ? '100 غ/م² سميك' : '100 GSM Heavyweight'}</option>
+                  <option value={120}>{isZh ? '120 غ/م² مطلي' : '120 GSM Coated'}</option>
                 </select>
               </div>
             </div>
@@ -684,10 +684,10 @@ export function OrganizeToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '统一页面尺寸参数' : 'Uniform Page Resizer'}
+              {isZh ? 'توحيد مقاس الصفحات' : 'Uniform Page Resizer'}
             </label>
             <div className="space-y-1.5">
-              <label className="text-xs text-muted-foreground">{isZh ? '目标标准尺寸' : 'Target Size'}</label>
+              <label className="text-xs text-muted-foreground">{isZh ? 'الحجم المطلوب' : 'Target Size'}</label>
               <select
                 value={targetSize}
                 onChange={(e) => onChange('targetSize', e.target.value)}
@@ -700,12 +700,12 @@ export function OrganizeToolOptions({
               </select>
             </div>
             <div className="space-y-1.5 pt-1">
-              <label className="text-xs text-muted-foreground">{isZh ? '缩放适配模式' : 'Scale Mode'}</label>
+              <label className="text-xs text-muted-foreground">{isZh ? 'أسلوب تغيير الحجم' : 'Scale Mode'}</label>
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { id: 'fit', label: isZh ? '保持比例居中' : 'Fit (Preserve)' },
-                  { id: 'fill', label: isZh ? '裁剪填满' : 'Fill' },
-                  { id: 'stretch', label: isZh ? '直接拉伸' : 'Stretch' },
+                  { id: 'fit', label: isZh ? 'ملاءمة مع الحفاظ على النسبة' : 'Fit (Preserve)' },
+                  { id: 'fill', label: isZh ? 'ملء' : 'Fill' },
+                  { id: 'stretch', label: isZh ? 'تمديد' : 'Stretch' },
                 ].map((s) => (
                   <button
                     key={s.id}
@@ -736,15 +736,15 @@ export function OrganizeToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '随笔画板扩展区' : 'Scratchpad Extension'}
+              {isZh ? 'إضافة مساحة ملاحظات' : 'Scratchpad Extension'}
             </label>
             <div className="space-y-1.5">
-              <label className="text-xs text-muted-foreground">{isZh ? '附加位置' : 'Position'}</label>
+              <label className="text-xs text-muted-foreground">{isZh ? 'الموضع' : 'Position'}</label>
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { id: 'right', label: isZh ? '右侧附加' : 'Right' },
-                  { id: 'left', label: isZh ? '左侧附加' : 'Left' },
-                  { id: 'bottom', label: isZh ? '底部附加' : 'Bottom' },
+                  { id: 'right', label: isZh ? 'يمين' : 'Right' },
+                  { id: 'left', label: isZh ? 'يسار' : 'Left' },
+                  { id: 'bottom', label: isZh ? 'أسفل' : 'Bottom' },
                 ].map((p) => (
                   <button
                     key={p.id}
@@ -762,13 +762,13 @@ export function OrganizeToolOptions({
               </div>
             </div>
             <div className="space-y-1.5 pt-2">
-              <label className="text-xs text-muted-foreground">{isZh ? '底纹网格类型' : 'Grid Type'}</label>
+              <label className="text-xs text-muted-foreground">{isZh ? 'نمط الشبكة' : 'Grid Type'}</label>
               <div className="grid grid-cols-2 gap-2">
                 {[
-                  { id: 'grid', label: isZh ? '方格纸' : 'Square Grid' },
-                  { id: 'dots', label: isZh ? '点阵纸' : 'Dot Matrix' },
-                  { id: 'lines', label: isZh ? '横线纸' : 'Ruled Lines' },
-                  { id: 'blank', label: isZh ? '纯白空白' : 'Blank' },
+                  { id: 'grid', label: isZh ? 'شبكة مربّعة' : 'Square Grid' },
+                  { id: 'dots', label: isZh ? 'شبكة نقطية' : 'Dot Matrix' },
+                  { id: 'lines', label: isZh ? 'أسطر' : 'Ruled Lines' },
+                  { id: 'blank', label: isZh ? 'فارغ' : 'Blank' },
                 ].map((g) => (
                   <button
                     key={g.id}
@@ -787,7 +787,7 @@ export function OrganizeToolOptions({
             </div>
             <div className="space-y-1.5 pt-2">
               <div className="flex justify-between text-xs">
-                <span>{isZh ? '扩展区宽度 (pt)' : 'Pad Width (pt)'}</span>
+                <span>{isZh ? 'عرض المساحة (نقطة)' : 'Pad Width (pt)'}</span>
                 <span className="font-semibold text-primary">{padSize} pt</span>
               </div>
               <input
@@ -805,7 +805,7 @@ export function OrganizeToolOptions({
     }
 
     case 'table-of-contents': {
-      const title = options.title || (isZh ? '目 录' : 'Table of Contents');
+      const title = options.title || (isZh ? 'جدول المحتويات' : 'Table of Contents');
       const fontSize = options.fontSize ?? 12;
       const fontFamily = options.fontFamily || 'helv';
       const addBookmark = options.addBookmark ?? true;
@@ -814,10 +814,10 @@ export function OrganizeToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '目录生成选项' : 'Table of Contents'}
+              {isZh ? 'جدول المحتويات' : 'Table of Contents'}
             </label>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-foreground">{isZh ? '目录标题' : 'TOC Title'}</label>
+              <label className="text-xs font-medium text-foreground">{isZh ? 'عنوان الفهرس' : 'TOC Title'}</label>
               <input
                 type="text"
                 value={title}
@@ -827,19 +827,19 @@ export function OrganizeToolOptions({
             </div>
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="text-muted-foreground block mb-1">{isZh ? '字体系列' : 'Font'}</label>
+                <label className="text-muted-foreground block mb-1">{isZh ? 'الخط' : 'Font'}</label>
                 <select
                   value={fontFamily}
                   onChange={(e) => onChange('fontFamily', e.target.value)}
                   className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background"
                 >
-                  <option value="helv">{isZh ? 'Helvetica / 微软雅黑' : 'Helvetica / Sans-Serif'}</option>
-                  <option value="times">{isZh ? 'Times New Roman / 宋体' : 'Times New Roman / Serif'}</option>
-                  <option value="courier">{isZh ? 'Courier 等宽' : 'Courier Monospace'}</option>
+                  <option value="helv">{isZh ? 'Helvetica' : 'Helvetica / Sans-Serif'}</option>
+                  <option value="times">{isZh ? 'Times New Roman' : 'Times New Roman / Serif'}</option>
+                  <option value="courier">{isZh ? 'Courier' : 'Courier Monospace'}</option>
                 </select>
               </div>
               <div>
-                <label className="text-muted-foreground block mb-1">{isZh ? '正文字号' : 'Font Size'}</label>
+                <label className="text-muted-foreground block mb-1">{isZh ? 'حجم الخط' : 'Font Size'}</label>
                 <input
                   type="number"
                   min="9"
@@ -851,7 +851,7 @@ export function OrganizeToolOptions({
               </div>
             </div>
             <div className="pt-2 flex items-center justify-between text-xs">
-              <span>{isZh ? '同步生成 PDF 侧边栏书签' : 'Generate PDF Outline Bookmark'}</span>
+              <span>{isZh ? 'إنشاء إشارة مرجعية في PDF' : 'Generate PDF Outline Bookmark'}</span>
               <input
                 type="checkbox"
                 checked={addBookmark}
@@ -873,21 +873,21 @@ export function OrganizeToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '添加书签/大纲项' : 'Add Bookmark'}
+              {isZh ? 'إضافة إشارة مرجعية' : 'Add Bookmark'}
             </label>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-foreground">{isZh ? '书签名称' : 'Bookmark Title'}</label>
+              <label className="text-xs font-medium text-foreground">{isZh ? 'عنوان الإشارة' : 'Bookmark Title'}</label>
               <input
                 type="text"
                 value={title}
                 onChange={(e) => onChange('title', e.target.value)}
-                placeholder={isZh ? '例如: 第一章 绪论' : 'e.g. Chapter 1'}
+                placeholder={isZh ? 'مثل الفصل الأول' : 'e.g. Chapter 1'}
                 className="w-full px-3 py-2 text-xs rounded-lg border border-border bg-background"
               />
             </div>
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="text-muted-foreground block mb-1">{isZh ? '目标页码' : 'Target Page'}</label>
+                <label className="text-muted-foreground block mb-1">{isZh ? 'الصفحة المطلوبة' : 'Target Page'}</label>
                 <input
                   type="number"
                   min="1"
@@ -898,15 +898,15 @@ export function OrganizeToolOptions({
                 />
               </div>
               <div>
-                <label className="text-muted-foreground block mb-1">{isZh ? '层级深度' : 'Level'}</label>
+                <label className="text-muted-foreground block mb-1">{isZh ? 'المستوى' : 'Level'}</label>
                 <select
                   value={level}
                   onChange={(e) => onChange('level', parseInt(e.target.value) || 1)}
                   className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background"
                 >
-                  <option value={1}>{isZh ? '1级大纲 (章)' : 'Level 1'}</option>
-                  <option value={2}>{isZh ? '2级大纲 (节)' : 'Level 2'}</option>
-                  <option value={3}>{isZh ? '3级大纲 (小节)' : 'Level 3'}</option>
+                  <option value={1}>{isZh ? 'المستوى 1' : 'Level 1'}</option>
+                  <option value={2}>{isZh ? 'المستوى 2' : 'Level 2'}</option>
+                  <option value={3}>{isZh ? 'المستوى 3' : 'Level 3'}</option>
                 </select>
               </div>
             </div>
@@ -926,11 +926,11 @@ export function OrganizeToolOptions({
         <div className="space-y-4">
           <div className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-              {isZh ? '编辑 PDF 元数据' : 'Edit PDF Metadata'}
+              {isZh ? 'تحرير البيانات الوصفية لملف PDF' : 'Edit PDF Metadata'}
             </label>
             <div className="space-y-2 text-xs">
               <div>
-                <label className="text-muted-foreground block mb-1">{isZh ? '文档标题 (Title)' : 'Title'}</label>
+                <label className="text-muted-foreground block mb-1">{isZh ? 'العنوان' : 'Title'}</label>
                 <input
                   type="text"
                   value={title}
@@ -939,7 +939,7 @@ export function OrganizeToolOptions({
                 />
               </div>
               <div>
-                <label className="text-muted-foreground block mb-1">{isZh ? '作者 (Author)' : 'Author'}</label>
+                <label className="text-muted-foreground block mb-1">{isZh ? 'المؤلف' : 'Author'}</label>
                 <input
                   type="text"
                   value={author}
@@ -948,7 +948,7 @@ export function OrganizeToolOptions({
                 />
               </div>
               <div>
-                <label className="text-muted-foreground block mb-1">{isZh ? '主题描述 (Subject)' : 'Subject'}</label>
+                <label className="text-muted-foreground block mb-1">{isZh ? 'الموضوع' : 'Subject'}</label>
                 <input
                   type="text"
                   value={subject}
@@ -957,7 +957,7 @@ export function OrganizeToolOptions({
                 />
               </div>
               <div>
-                <label className="text-muted-foreground block mb-1">{isZh ? '关键词 (Keywords, 逗号分隔)' : 'Keywords'}</label>
+                <label className="text-muted-foreground block mb-1">{isZh ? 'الكلمات المفتاحية' : 'Keywords'}</label>
                 <input
                   type="text"
                   value={keywords}
@@ -966,7 +966,7 @@ export function OrganizeToolOptions({
                 />
               </div>
               <div>
-                <label className="text-muted-foreground block mb-1">{isZh ? '创建工具 (Creator)' : 'Creator'}</label>
+                <label className="text-muted-foreground block mb-1">{isZh ? 'المنشئ' : 'Creator'}</label>
                 <input
                   type="text"
                   value={creator}

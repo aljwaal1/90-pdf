@@ -13,7 +13,7 @@
  * - GitHub Pages: Serves decompressed originals (but lacks COOP/COEP headers)
  */
 
-import { createReadStream, createWriteStream, readdirSync, existsSync, statSync } from 'fs';
+import { createReadStream, createWriteStream, readdirSync, existsSync, statSync, openSync, readSync, closeSync, renameSync, rmSync } from 'fs';
 import { join } from 'path';
 import { createGunzip } from 'zlib';
 import { pipeline } from 'stream/promises';
@@ -69,26 +69,29 @@ async function main() {
         }
         const outPath = join(WASM_DIR, outFile);
 
-        // Skip if already decompressed
-        if (existsSync(outPath)) {
-            const gzStat = statSync(gzPath);
-            const outStat = statSync(outPath);
-            // If decompressed file is larger than gz, it's likely already good
-            if (outStat.size > gzStat.size) {
-                console.log(`[postbuild]   ${outFile} already exists (${(outStat.size / 1024 / 1024).toFixed(1)}MB), skipping.`);
-                continue;
-            }
-        }
-
+        const gzSize = statSync(gzPath).size;
+        if (gzSize < 18) throw new Error(`Invalid gzip file: ${gzFile}`);
+        const fd = openSync(gzPath, 'r');
+        const trailer = Buffer.alloc(4);
         try {
-            const gzStat = statSync(gzPath);
-            console.log(`[postbuild]   Decompressing ${gzFile} (${(gzStat.size / 1024 / 1024).toFixed(1)}MB)...`);
-            await decompressFile(gzPath, outPath);
-            const outStat = statSync(outPath);
-            console.log(`[postbuild]   → ${outFile} (${(outStat.size / 1024 / 1024).toFixed(1)}MB)`);
-        } catch (err) {
-            console.error(`[postbuild]   Failed to decompress ${gzFile}:`, err.message);
-        }
+            if (readSync(fd, trailer, 0, trailer.length, gzSize - trailer.length) !== trailer.length) {
+                throw new Error(`Cannot read gzip size: ${gzFile}`);
+            }
+        } finally { closeSync(fd); }
+        const expected = trailer.readUInt32LE();
+        if (!expected) throw new Error(`Empty decompressed asset: ${gzFile}`);
+        if (existsSync(outPath) && statSync(outPath).size === expected) continue;
+
+        // Do not leave a partial output for the next install to reuse.
+        const temporary = `${outPath}.inflate-${process.pid}`;
+        console.log(`[postbuild] Decompressing ${gzFile}...`);
+        try {
+            await decompressFile(gzPath, temporary);
+            if (statSync(temporary).size !== expected) {
+                throw new Error(`Unexpected decompressed size: ${gzFile}`);
+            }
+            renameSync(temporary, outPath);
+        } finally { rmSync(temporary, { force: true }); }
     }
 
     console.log('[postbuild] WASM decompression complete.');
@@ -96,6 +99,5 @@ async function main() {
 
 main().catch(err => {
     console.error('[postbuild] Error:', err);
-    // Don't fail the build if decompression fails
-    process.exit(0);
+    process.exitCode = 1;
 });

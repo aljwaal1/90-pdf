@@ -1,7 +1,7 @@
 /**
  * Deep Metadata Sanitizer Processor
- * Wipes document metadata, OCG watermarks, PieceInfo editor caches, 
- * and forces full cross-reference table (xref) reconstruction to remove incremental logs.
+ * Removes selected document metadata and editor caches, with a full
+ * rewrite that drops detached streams and historical xref revisions.
  */
 
 import type {
@@ -12,6 +12,7 @@ import type {
 import { PDFErrorCode } from '@/types/pdf';
 import { BasePDFProcessor } from '../processor';
 import { loadPdfLib } from '../loader';
+import { pruneUnreachablePdfObjects, visitPdfDictionaries } from '../utils/prune-objects';
 
 export interface DeepSanitizeOptions {
   stripMetadata?: boolean;
@@ -32,7 +33,7 @@ export class DeepSanitizeProcessor extends BasePDFProcessor {
     const sanitizeOptions: DeepSanitizeOptions = {
       stripMetadata: true,
       stripPieceInfo: true,
-      stripOcgWatermarks: true,
+      stripOcgWatermarks: false,
       stripAnnotations: false,
       ...(options as Partial<DeepSanitizeOptions>),
     };
@@ -52,95 +53,60 @@ export class DeepSanitizeProcessor extends BasePDFProcessor {
 
       this.updateProgress(20, 'Parsing PDF binary object tree...');
       const arrayBuffer = await file.arrayBuffer();
-      // Load PDF document (allowing decryption)
-      const pdfDoc = await pdfLib.PDFDocument.load(arrayBuffer, { ignoreEncryption: true });
+      const pdfDoc = await pdfLib.PDFDocument.load(arrayBuffer, {
+        ignoreEncryption: false, updateMetadata: false,
+      });
+      const { PDFName, PDFDict, PDFArray } = pdfLib;
+      const name = (key: string) => PDFName.of(key);
       const totalPages = pdfDoc.getPageCount();
+      if (!totalPages) return this.createErrorOutput(PDFErrorCode.PDF_MALFORMED, 'The PDF contains no pages.');
+      const findings = new Set<string>();
 
-      const findings: string[] = [];
-
-      this.updateProgress(40, 'Analyzing document metadata nodes...');
-
-      // 1. Sanitizing metadata and document properties
-      if (sanitizeOptions.stripMetadata) {
-        const catalog = pdfDoc.catalog;
-        
-        // Remove XMP Metadata
-        if (catalog.has(pdfLib.PDFName.of('Metadata'))) {
-          catalog.delete(pdfLib.PDFName.of('Metadata'));
-          findings.push('XMP Metadata Stream (contains creator details, modification logs)');
-        }
-
-        // Wipe standard Info dictionary
-        const infoDict = (pdfDoc as any).getInfoDict();
-        if (infoDict) {
-          infoDict.set(pdfLib.PDFName.of('Title'), pdfLib.PDFString.of(''));
-          infoDict.set(pdfLib.PDFName.of('Author'), pdfLib.PDFString.of(''));
-          infoDict.set(pdfLib.PDFName.of('Subject'), pdfLib.PDFString.of(''));
-          infoDict.set(pdfLib.PDFName.of('Keywords'), pdfLib.PDFString.of(''));
-          infoDict.set(pdfLib.PDFName.of('Creator'), pdfLib.PDFString.of(''));
-          infoDict.set(pdfLib.PDFName.of('Producer'), pdfLib.PDFString.of('PDFCraft Sanitizer'));
-          infoDict.set(pdfLib.PDFName.of('CreationDate'), pdfLib.PDFString.of('D:19700101000000Z'));
-          infoDict.set(pdfLib.PDFName.of('ModDate'), pdfLib.PDFString.of('D:19700101000000Z'));
-          findings.push('Standard Document Info fields (Title, Author, Creation Date)');
-        }
+      if (sanitizeOptions.stripOcgWatermarks && pdfDoc.catalog.has(name('OCProperties'))) {
+        // Deleting OCProperties or resource references alone can *reveal*
+        // content that was intended to remain hidden. Never report that as
+        // removal. The dedicated Flatten option explicitly renders visible layers.
+        return this.createErrorOutput(PDFErrorCode.INVALID_OPTIONS,
+          'This PDF contains optional layers. Use Flatten Visible Layers explicitly; silent layer removal could expose hidden content.');
       }
 
-      // 2. Wiping PieceInfo caches (editor specific histories)
-      if (sanitizeOptions.stripPieceInfo) {
-        const catalog = pdfDoc.catalog;
-        if (catalog.has(pdfLib.PDFName.of('PieceInfo'))) {
-          catalog.delete(pdfLib.PDFName.of('PieceInfo'));
-          findings.push('PieceInfo cache (contains proprietary editor histories)');
-        }
-        
-        // Remove structural map tree
-        if (catalog.has(pdfLib.PDFName.of('StructTreeRoot'))) {
-          catalog.delete(pdfLib.PDFName.of('StructTreeRoot'));
-          findings.push('StructTreeRoot (logical structure tree used in tracking)');
-        }
+      if (sanitizeOptions.stripMetadata && pdfDoc.context.trailerInfo.Info) {
+        delete pdfDoc.context.trailerInfo.Info;
+        findings.add('Document information dictionary');
       }
-
-      // 3. Stripping Optional Content Groups (OCGs - used for hidden watermarks)
-      if (sanitizeOptions.stripOcgWatermarks) {
-        const catalog = pdfDoc.catalog;
-        if (catalog.has(pdfLib.PDFName.of('OCProperties'))) {
-          catalog.delete(pdfLib.PDFName.of('OCProperties'));
-          findings.push('OCProperties layers (often host invisible watermarks)');
+      this.updateProgress(45, 'Removing metadata and editor caches...');
+      visitPdfDictionaries(pdfDoc, pdfLib, dict => {
+        if (sanitizeOptions.stripMetadata && dict.delete(name('Metadata'))) {
+          findings.add('XMP metadata streams');
         }
-      }
-
-      this.updateProgress(60, 'Scanning pages for watermarks and annotations...');
-
-      // 4. Scrubbing annotations / page-specific structural items
-      for (let i = 0; i < totalPages; i++) {
-        if (this.checkCancelled()) {
-          return this.createErrorOutput(PDFErrorCode.PROCESSING_CANCELLED, 'Sanitization was cancelled.');
+        if (sanitizeOptions.stripPieceInfo && dict.delete(name('PieceInfo'))) {
+          findings.add('PieceInfo editor caches');
         }
+      });
 
-        const page = pdfDoc.getPage(i);
-        
-        // Remove OCGs from individual page resource dictionary
-        const resources = page.node.get(pdfLib.PDFName.of('Resources')) as any;
-        if (resources && resources.has && resources.has(pdfLib.PDFName.of('Properties'))) {
-          resources.delete(pdfLib.PDFName.of('Properties'));
-        }
-
-        if (sanitizeOptions.stripAnnotations) {
-          if (page.node.has(pdfLib.PDFName.of('Annots'))) {
-            page.node.delete(pdfLib.PDFName.of('Annots'));
-            if (!findings.includes('Interactive annotations & links')) {
-              findings.push('Interactive annotations & links');
+      if (sanitizeOptions.stripAnnotations) {
+        for (const page of pdfDoc.getPages()) {
+          if (this.checkCancelled()) {
+            return this.createErrorOutput(PDFErrorCode.PROCESSING_CANCELLED, 'Sanitization was cancelled.');
+          }
+          const annots = page.node.lookupMaybe(name('Annots'), PDFArray);
+          if (!annots) continue;
+          for (let i = annots.size() - 1; i >= 0; i--) {
+            const annotation = annots.lookupMaybe(i, PDFDict);
+            if (annotation?.lookupMaybe(name('Subtype'), PDFName)?.decodeText() !== 'Widget') {
+              annots.remove(i);
+              findings.add('Interactive annotations & links');
             }
           }
+          if (annots.size() === 0) page.node.delete(name('Annots'));
         }
       }
 
-      // Add incremental write alert
-      findings.push('Incremental revision history logs (forces full xref reconstruction)');
-
-      this.updateProgress(85, 'Rebuilding cross-reference table and rewriting PDF...');
-      
-      // Save with useObjectStreams to force full object restructuring, leaving no trace of incremental history.
+      if (this.checkCancelled()) {
+        return this.createErrorOutput(PDFErrorCode.PROCESSING_CANCELLED, 'Sanitization was cancelled.');
+      }
+      this.updateProgress(85, 'Rewriting the PDF without unreferenced objects...');
+      const prunedObjects = pruneUnreachablePdfObjects(pdfDoc, pdfLib);
       const pdfBytes = await pdfDoc.save({ useObjectStreams: true });
       const outputBlob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
       const outputFilename = `${file.name.replace(/\.pdf$/i, '')}_sanitized.pdf`;
@@ -148,7 +114,8 @@ export class DeepSanitizeProcessor extends BasePDFProcessor {
       this.updateProgress(100, 'Sanitization complete!');
 
       return this.createSuccessOutput(outputBlob, outputFilename, {
-        findings,
+        findings: [...findings],
+        prunedObjects,
         pageCount: totalPages,
       });
 
