@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useCallback, useRef, useEffect, useMemo, useId } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { StudioFilePicker } from './StudioFilePicker';
@@ -151,6 +151,38 @@ export const PDFStudio: React.FC<PDFStudioProps> = ({
   const [totalPages, setTotalPages] = useState(1);
   const [organizerOpen, setOrganizerOpen] = useState(false);
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const mobileToolsId = useId();
+  const mobileToolsButton = useRef<HTMLButtonElement>(null);
+  const mobileToolsClose = useRef<HTMLButtonElement>(null);
+  const toolPanel = useRef<HTMLDivElement>(null);
+  const focusAfterTools = useRef<'trigger' | 'settings' | null>(null);
+
+  const closeMobileTools = useCallback((focus: 'trigger' | 'settings' = 'trigger') => {
+    focusAfterTools.current = focus;
+    setMobileToolsOpen(false);
+  }, []);
+  useEffect(() => {
+    if (mobileToolsOpen) {
+      // Focus the visible exit, not the search field: don't summon the keyboard.
+      mobileToolsClose.current?.focus();
+    } else if (focusAfterTools.current) {
+      const target = focusAfterTools.current === 'settings' ? toolPanel.current : mobileToolsButton.current;
+      focusAfterTools.current = null;
+      target?.focus();
+    }
+  }, [mobileToolsOpen]);
+  useEffect(() => {
+    const desktop = window.matchMedia?.('(min-width: 48rem)');
+    if (!desktop) return;
+    const onLayoutChange = (event: MediaQueryListEvent) => {
+      if (event.matches) {
+        focusAfterTools.current = null;
+        setMobileToolsOpen(false);
+      }
+    };
+    desktop.addEventListener('change', onLayoutChange);
+    return () => desktop.removeEventListener('change', onLayoutChange);
+  }, []);
   const [viewerPage, setViewerPage] = useState(1);
   const operationRef = useRef<AbortController | null>(null);
   const startOperation = useCallback(() => {
@@ -709,6 +741,13 @@ export const PDFStudio: React.FC<PDFStudioProps> = ({
   // Keyboard shortcuts (Ctrl+Z, Ctrl+Y, Ctrl+S, Ctrl+P, Escape, /)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (mobileToolsOpen) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          closeMobileTools();
+        }
+        return;
+      }
       if ((e.target as HTMLElement)?.closest('input, textarea, select, [contenteditable="true"]') &&
           ['z', 'y'].includes(e.key.toLowerCase())) return;
       const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
@@ -747,12 +786,12 @@ export const PDFStudio: React.FC<PDFStudioProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleUndo, handleRedo, handleExport, handlePrint]);
+  }, [handleUndo, handleRedo, handleExport, handlePrint, mobileToolsOpen, closeMobileTools]);
 
   return (
     <div dir={isZh ? 'rtl' : 'ltr'} className={`h-[100dvh] max-h-[100dvh] pb-[var(--app-safe-bottom)] box-border flex flex-col bg-[hsl(var(--color-background))] select-none ${className}`.trim()}>
       {/* Studio Header (Compact Toolbar - 52px) */}
-      <header className="h-[52px] flex-shrink-0 border-b border-[hsl(var(--color-border))] bg-[hsl(var(--color-card)/0.9)] backdrop-blur-md px-1 sm:px-4 flex items-center justify-between z-30 relative">
+      <header inert={mobileToolsOpen} className="h-[52px] flex-shrink-0 border-b border-[hsl(var(--color-border))] bg-[hsl(var(--color-card)/0.9)] backdrop-blur-md px-1 sm:px-4 flex items-center justify-between z-30 relative">
         {/* Left: Brand & File Info */}
         <div className="flex items-center gap-3 min-w-0">
           <Link
@@ -1011,7 +1050,7 @@ export const PDFStudio: React.FC<PDFStudioProps> = ({
 
       {/* Multi-Document Tabs Bar */}
       {documents.length > 0 && (
-        <div className="h-10 flex-shrink-0 border-b border-[hsl(var(--color-border)/0.8)] bg-[hsl(var(--color-muted)/0.35)] px-3 flex items-center justify-between z-20">
+        <div inert={mobileToolsOpen} className="h-10 flex-shrink-0 border-b border-[hsl(var(--color-border)/0.8)] bg-[hsl(var(--color-muted)/0.35)] px-3 flex items-center justify-between z-20">
           {/* Scrollable Document Tabs */}
           <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none py-1 flex-1 min-w-0 mr-2">
             {documents.map((doc) => {
@@ -1075,25 +1114,59 @@ export const PDFStudio: React.FC<PDFStudioProps> = ({
         {file && pdfUrl ? (
           <>
             {/* Left Rail Toolbar */}
-            <div className={activeToolId ? 'hidden md:flex min-w-0'
-              : mobileToolsOpen ? 'absolute inset-y-0 start-0 z-30 flex max-w-full md:static' : 'hidden md:flex min-w-0'}>
-            <StudioLeftRail
-              activeToolId={activeToolId}
-              onSelectTool={(toolId) => { setActiveToolId(toolId); setMobileToolsOpen(false); }}
-              isCollapsed={isSidebarCollapsed}
-              onToggleCollapse={toggleSidebarCollapse}
-              disabled={isApplying}
-              locale={validLocale}
-              onQuickApply={(toolId) => handleApplyTool(toolId, {})}
-            />
+            {mobileToolsOpen && (
+              <button type="button" className="absolute inset-0 z-20 bg-black/45 md:hidden"
+                tabIndex={-1} aria-hidden="true" onClick={() => closeMobileTools()} />
+            )}
+            <div
+              id={mobileToolsId}
+              role={mobileToolsOpen ? 'dialog' : undefined}
+              aria-modal={mobileToolsOpen || undefined}
+              aria-label={mobileToolsOpen ? (isZh ? 'أدوات الاستوديو' : 'Studio Toolbox') : undefined}
+              className={mobileToolsOpen
+                ? 'absolute inset-y-0 start-0 z-30 flex w-full max-w-sm md:static md:w-auto'
+                : 'hidden md:flex min-w-0'}
+              onKeyDown={(event) => {
+                if (!mobileToolsOpen || event.key !== 'Tab') return;
+                const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+                  'button:not([disabled]), input:not([disabled]), a[href], [tabindex="0"]'
+                )).filter((item) => item.getClientRects().length > 0);
+                const target = event.shiftKey ? items[0] : items.at(-1);
+                if (items.length && document.activeElement === target) {
+                  event.preventDefault();
+                  (event.shiftKey ? items.at(-1) : items[0])?.focus();
+                }
+              }}
+            >
+              <StudioLeftRail
+                activeToolId={activeToolId}
+                onSelectTool={(toolId) => {
+                  setActiveToolId(toolId);
+                  if (mobileToolsOpen) closeMobileTools(toolId ? 'settings' : 'trigger');
+                }}
+                isCollapsed={!mobileToolsOpen && isSidebarCollapsed}
+                onToggleCollapse={toggleSidebarCollapse}
+                onCloseMobile={mobileToolsOpen ? () => closeMobileTools() : undefined}
+                closeButtonRef={mobileToolsClose}
+                disabled={isApplying}
+                locale={validLocale}
+                onQuickApply={(toolId) => {
+                  if (mobileToolsOpen) closeMobileTools();
+                  void handleApplyTool(toolId, {});
+                }}
+              />
             </div>
 
             {/* Center: Single Seamless PDF Viewer */}
-            <main className="flex flex-col flex-1 min-w-0 min-h-0 relative bg-zinc-900/10 dark:bg-black/40 overflow-hidden">
+            <main inert={mobileToolsOpen} className="flex flex-col flex-1 min-w-0 min-h-0 relative bg-zinc-900/10 dark:bg-black/40 overflow-hidden">
               <div className="flex shrink-0 gap-2 p-1 bg-[hsl(var(--color-card))] border-b">
-                <button type="button" className="md:hidden rounded border px-3 py-1 text-xs min-h-9"
-                  aria-expanded={mobileToolsOpen} onClick={() => setMobileToolsOpen(!mobileToolsOpen)}>{isZh ? 'الأدوات' : 'Tools'}</button>
-                <button type="button" className="rounded border px-3 py-1 text-xs min-h-9"
+                <button type="button" ref={mobileToolsButton}
+                  className="md:hidden inline-flex min-h-11 items-center gap-2 rounded-lg bg-[hsl(var(--color-primary))] px-3 py-1 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2"
+                  aria-haspopup="dialog" aria-controls={mobileToolsId} aria-expanded={mobileToolsOpen}
+                  onClick={() => setMobileToolsOpen(true)}>
+                  <LayoutGrid className="size-4 shrink-0" aria-hidden="true" />{isZh ? 'الأدوات' : 'Tools'}
+                </button>
+                <button type="button" className="min-h-11 rounded-lg border border-[hsl(var(--color-border))] px-3 py-1 text-sm font-medium md:min-h-9"
                   aria-expanded={organizerOpen} onClick={() => setOrganizerOpen(!organizerOpen)}>{isZh ? 'الصفحات' : 'Pages'}</button>
               </div>
               {organizerOpen && currentBlob && (
@@ -1114,8 +1187,6 @@ export const PDFStudio: React.FC<PDFStudioProps> = ({
                 }}
               />
 
-              {mobileToolsOpen && <button type="button" className="absolute inset-0 z-20 bg-black/40 md:hidden"
-                aria-label={isZh ? 'إغلاق قائمة الأدوات' : 'Close tools menu'} onClick={() => setMobileToolsOpen(false)} />}
               {/* Processing Overlay Feedback */}
               {isApplying && (
                 <div className="absolute inset-0 bg-background/50 backdrop-blur-xs z-30 flex flex-col items-center justify-center animate-in fade-in duration-200">
@@ -1134,7 +1205,7 @@ export const PDFStudio: React.FC<PDFStudioProps> = ({
             </main>
 
             {/* Right: Context Tool Parameter Drawer */}
-            <div className={activeToolId ? 'absolute inset-0 z-40 flex justify-end bg-black/40 md:bg-transparent md:static md:inset-auto md:z-auto' : 'hidden'}>
+            <div ref={toolPanel} tabIndex={-1} className={activeToolId ? 'absolute inset-0 z-40 flex justify-end bg-black/40 md:bg-transparent md:static md:inset-auto md:z-auto' : 'hidden'}>
             <StudioToolDrawer
               key={activeToolId ?? 'no-tool'}
               toolId={activeToolId}
@@ -1217,7 +1288,7 @@ export const PDFStudio: React.FC<PDFStudioProps> = ({
         </div>
       )}
 
-      {pendingExport && (
+      {pendingExport && !mobileToolsOpen && (
         <div role="region" aria-label={isZh ? 'نتيجة جاهزة للحفظ' : 'Output ready to save'} className="fixed z-[150] left-3 right-3 sm:left-auto sm:right-6 sm:max-w-md rounded-xl border bg-[hsl(var(--color-card))] text-[hsl(var(--color-foreground))] shadow-xl p-3 flex flex-col gap-2" style={{ bottom: 'calc(10rem + var(--app-safe-bottom, 24px))' }}>
           <div className="font-semibold text-sm">{isZh ? 'ملف جاهز للحفظ' : 'Output ready to save'}{pendingOutputs.length > 1 ? ` (${pendingOutputs.length})` : ''}</div>
           <div className="text-xs break-all">{pendingExport.filename} · {(pendingExport.blob.size / 1024).toFixed(1)} KB</div>
@@ -1241,7 +1312,7 @@ export const PDFStudio: React.FC<PDFStudioProps> = ({
         </div>
       )}
 
-      {androidOutput && !pendingExport && (
+      {androidOutput && !pendingExport && !mobileToolsOpen && (
         <div role="region" aria-label={isZh ? 'آخر ملف محفوظ' : 'Last saved file'} className="fixed z-[110] start-3 end-3 sm:start-auto sm:w-96 sm:end-6 rounded-xl border bg-[hsl(var(--color-card))] p-3 shadow-xl" style={{ bottom: 'calc(10rem + var(--app-safe-bottom, 24px))' }}>
           <div className="flex items-center justify-between gap-2">
             <bdi className="min-w-0 truncate text-sm font-medium">{androidOutput.filename}</bdi>
@@ -1255,7 +1326,7 @@ export const PDFStudio: React.FC<PDFStudioProps> = ({
       )}
 
       {/* Toast Notification */}
-      {notification && (
+      {notification && !mobileToolsOpen && (
         <div
           role="status"
           style={{ bottom: 'calc(6rem + env(safe-area-inset-bottom, 0px))' }}

@@ -43,6 +43,8 @@ interface StudioLeftRailProps {
   onSelectTool: (id: StudioToolId | null) => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
+  onCloseMobile?: () => void;
+  closeButtonRef?: React.Ref<HTMLButtonElement>;
   disabled?: boolean;
   locale?: string;
   onQuickApply?: (toolId: StudioToolId) => void;
@@ -116,6 +118,8 @@ export const StudioLeftRail: React.FC<StudioLeftRailProps> = ({
   onSelectTool,
   isCollapsed,
   onToggleCollapse,
+  onCloseMobile,
+  closeButtonRef,
   disabled = false,
   locale = 'en',
   onQuickApply,
@@ -253,12 +257,12 @@ export const StudioLeftRail: React.FC<StudioLeftRailProps> = ({
 
   return (
     <aside
-      className={`relative flex flex-col flex-shrink-0 border-r border-[hsl(var(--color-border))] bg-[hsl(var(--color-card)/0.92)] backdrop-blur-md transition-all duration-300 z-20 ${
-        isCollapsed ? 'w-16' : 'w-80 sm:w-[336px]'
+      className={`relative flex min-h-0 flex-col flex-shrink-0 border-e border-[hsl(var(--color-border))] z-20 ${
+        onCloseMobile ? 'w-full bg-[hsl(var(--color-card))] shadow-xl' : `bg-[hsl(var(--color-card)/0.92)] backdrop-blur-md transition-all duration-300 ${isCollapsed ? 'w-16' : 'w-80 sm:w-[336px]'}`
       }`}
     >
       {/* Top Header / Collapsible trigger */}
-      <div className="h-12 border-b border-[hsl(var(--color-border))] px-3 flex items-center justify-between flex-shrink-0">
+      <div className="min-h-12 gap-1 border-b border-[hsl(var(--color-border))] px-3 flex items-center justify-between flex-shrink-0">
         {!isCollapsed && (
           <div className="flex items-center gap-2 min-w-0">
             <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-gradient-to-tr from-[hsl(var(--color-primary))] to-sky-400 text-white shadow-xs">
@@ -274,16 +278,26 @@ export const StudioLeftRail: React.FC<StudioLeftRailProps> = ({
             </div>
           </div>
         )}
-        <button
-          onClick={onToggleCollapse}
-          className={`p-1.5 rounded-lg hover:bg-[hsl(var(--color-muted))] text-[hsl(var(--color-muted-foreground))] hover:text-[hsl(var(--color-foreground))] transition-colors ${
-            isCollapsed ? 'mx-auto' : ''
-          }`}
-          title={isCollapsed ? (isZh ? 'توسيع شريط الأدوات' : 'Expand Sidebar') : (isZh ? 'طي شريط الأدوات' : 'Collapse Sidebar')}
-          aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-        >
-          {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-        </button>
+        {onCloseMobile ? (
+          <button type="button" ref={closeButtonRef} onClick={onCloseMobile}
+            className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg px-2 text-sm font-semibold text-[hsl(var(--color-foreground))] hover:bg-[hsl(var(--color-muted))] focus-visible:outline-2 focus-visible:outline-offset-2"
+            aria-label={isZh ? 'إغلاق قائمة الأدوات' : 'Close tools menu'}>
+            <X className="size-4 shrink-0" aria-hidden="true" />
+            {isZh ? 'إغلاق' : 'Close'}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            className={`p-1.5 rounded-lg hover:bg-[hsl(var(--color-muted))] text-[hsl(var(--color-muted-foreground))] hover:text-[hsl(var(--color-foreground))] transition-colors ${
+              isCollapsed ? 'mx-auto' : ''
+            }`}
+            title={isCollapsed ? (isZh ? 'توسيع شريط الأدوات' : 'Expand Sidebar') : (isZh ? 'طي شريط الأدوات' : 'Collapse Sidebar')}
+            aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+          </button>
+        )}
       </div>
 
       {/* Expanded Mode: Search Bar & Dual Non-Scrolling Filter Tiers */}
@@ -291,25 +305,26 @@ export const StudioLeftRail: React.FC<StudioLeftRailProps> = ({
         <div className="p-2 border-b border-[hsl(var(--color-border)/0.6)] space-y-2 flex-shrink-0">
           {/* Search Input */}
           <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[hsl(var(--color-muted-foreground))]" />
+            <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[hsl(var(--color-muted-foreground))]" />
             <input
               type="text"
+              aria-label={isZh ? 'ابحث في أدوات الاستوديو' : 'Search Studio tools'}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={isZh ? 'ابحث في الأدوات (اختصار /)...' : 'Search 67+ tools (Press /)...'}
+              placeholder={isZh ? 'ابحث في الأدوات…' : 'Search tools…'}
               data-testid="studio-tool-search"
-              className="w-full pl-8 pr-10 py-1.5 text-xs rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-background))] text-[hsl(var(--color-foreground))] placeholder:text-[hsl(var(--color-muted-foreground)/0.7)] focus:outline-none focus:ring-2 focus:ring-[hsl(var(--color-primary)/0.25)] focus:border-[hsl(var(--color-primary))] transition-all"
+              className="w-full min-h-11 ps-8 pe-11 py-1.5 text-sm md:min-h-0 md:text-xs rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-background))] text-[hsl(var(--color-foreground))] placeholder:text-[hsl(var(--color-muted-foreground)/0.7)] focus:outline-none focus:ring-2 focus:ring-[hsl(var(--color-primary)/0.25)] focus:border-[hsl(var(--color-primary))] transition-all"
             />
             {searchQuery ? (
               <button
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-[hsl(var(--color-muted-foreground))] hover:text-[hsl(var(--color-foreground))]"
-                aria-label="Clear search"
+                className="absolute end-0 top-1/2 -translate-y-1/2 inline-flex size-11 items-center justify-center md:size-7 text-[hsl(var(--color-muted-foreground))] hover:text-[hsl(var(--color-foreground))]"
+                aria-label={isZh ? 'مسح البحث' : 'Clear search'}
               >
                 <X className="w-3 h-3" />
               </button>
             ) : (
-              <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[9px] font-mono px-1 py-0.2 rounded bg-[hsl(var(--color-muted)/0.8)] text-[hsl(var(--color-muted-foreground))] border border-[hsl(var(--color-border)/0.6)] pointer-events-none select-none">
+              <span className="absolute end-2.5 top-1/2 -translate-y-1/2 hidden md:inline text-[9px] font-mono px-1 py-0.2 rounded bg-[hsl(var(--color-muted)/0.8)] text-[hsl(var(--color-muted-foreground))] border border-[hsl(var(--color-border)/0.6)] pointer-events-none select-none">
                 /
               </span>
             )}
@@ -317,8 +332,8 @@ export const StudioLeftRail: React.FC<StudioLeftRailProps> = ({
 
           {/* Dual Non-Scrolling Filter Controls */}
           <div className="space-y-1 pt-0.5">
-            {/* Tier 1: Segmented View Selector (4 Equal Columns Grid, Zero Scrolling) */}
-            <div className="grid grid-cols-4 gap-1 p-0.5 bg-[hsl(var(--color-muted)/0.5)] rounded-lg border border-[hsl(var(--color-border)/0.5)]">
+            {/* Tier 1: Segmented View Selector; wrap on narrow touch screens */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-1 p-0.5 bg-[hsl(var(--color-muted)/0.5)] rounded-lg border border-[hsl(var(--color-border)/0.5)]">
               {primaryTabs.map((tab) => {
                 const Icon = tab.icon;
                 const isActive = activeFilterTab === tab.key;
@@ -327,8 +342,9 @@ export const StudioLeftRail: React.FC<StudioLeftRailProps> = ({
                     key={tab.key}
                     type="button"
                     data-testid={`filter-pill-${tab.key}`}
+                    aria-pressed={isActive}
                     onClick={() => setActiveFilterTab(tab.key)}
-                    className={`relative py-1 px-1 rounded-md text-[11px] font-medium transition-all flex items-center justify-center gap-1 select-none ${
+                    className={`relative min-h-9 md:min-h-0 py-1 px-1 rounded-md text-xs md:text-[11px] font-medium transition-all flex items-center justify-center gap-1 select-none ${
                       isActive
                         ? 'bg-[hsl(var(--color-card))] text-[hsl(var(--color-primary))] shadow-xs font-semibold'
                         : 'text-[hsl(var(--color-muted-foreground))] hover:text-[hsl(var(--color-foreground))] hover:bg-[hsl(var(--color-card)/0.5)]'
@@ -339,7 +355,7 @@ export const StudioLeftRail: React.FC<StudioLeftRailProps> = ({
                         tab.key === 'favorites' && favorites.length > 0 ? 'fill-rose-500 text-rose-500' : ''
                       }`}
                     />
-                    <span className="truncate">{tab.label}</span>
+                    <span className="min-w-0 break-words md:truncate">{tab.label}</span>
                     {tab.count !== undefined && tab.count > 0 && tab.key !== 'all' && (
                       <span
                         className={`text-[9px] font-bold px-1 rounded-full ${
@@ -356,8 +372,8 @@ export const StudioLeftRail: React.FC<StudioLeftRailProps> = ({
               })}
             </div>
 
-            {/* Tier 2: Category Quick Filters (6 Columns Grid, Zero Scrolling) */}
-            <div className="grid grid-cols-6 gap-1">
+            {/* Tier 2: Category Quick Filters; wrap on narrow touch screens */}
+            <div className="grid grid-cols-3 md:grid-cols-6 gap-1">
               {categoryTabs.map((cat) => {
                 const isActive = activeFilterTab === cat.key;
                 return (
@@ -365,9 +381,10 @@ export const StudioLeftRail: React.FC<StudioLeftRailProps> = ({
                     key={cat.key}
                     type="button"
                     data-testid={`filter-pill-${cat.key}`}
+                    aria-pressed={isActive}
                     onClick={() => setActiveFilterTab(isActive ? 'all' : cat.key)}
                     title={cat.fullLabel}
-                    className={`py-1 px-0.5 rounded text-[10.5px] font-medium text-center transition-all truncate border ${
+                    className={`min-h-9 md:min-h-0 py-1 px-0.5 rounded text-xs md:text-[10.5px] font-medium text-center transition-all break-words md:truncate border ${
                       isActive
                         ? 'bg-[hsl(var(--color-primary))] text-white border-transparent shadow-xs font-semibold'
                         : 'bg-[hsl(var(--color-background))] text-[hsl(var(--color-muted-foreground))] border-[hsl(var(--color-border)/0.6)] hover:text-[hsl(var(--color-foreground))] hover:border-[hsl(var(--color-primary)/0.4)] hover:bg-[hsl(var(--color-muted)/0.3)]'
