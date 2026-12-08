@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 import React from 'react';
 import { PDFDocument } from 'pdf-lib';
 import { PDFStudio } from '@/components/studio/PDFStudio';
@@ -135,6 +135,52 @@ describe('PDFStudio Component', () => {
     const expandBtn = screen.getByLabelText('Expand sidebar');
     fireEvent.click(expandBtn);
     expect(screen.getByLabelText('Collapse sidebar')).toBeInTheDocument();
+  });
+
+  it('can dismiss the Arabic full-width mobile toolbox without selecting a tool', () => {
+    render(<PDFStudio locale="ar" initialFile={createDummyPdfFile('invoice.pdf')} />);
+    const trigger = screen.getByRole('button', { name: /^الأدوات$/ });
+    fireEvent.click(trigger);
+
+    const dialog = screen.getByRole('dialog', { name: 'أدوات الاستوديو' });
+    const close = within(dialog).getByRole('button', { name: 'إغلاق قائمة الأدوات' });
+    expect(close).toHaveFocus();
+    fireEvent.click(close);
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTitle('invoice.pdf')).toBeInTheDocument();
+  });
+
+  it('keeps file import notifications from covering the active mobile toolbox', async () => {
+    const { container } = render(<PDFStudio locale="ar" />);
+    fireEvent.change(container.querySelector('input[type="file"]')!, {
+      target: { files: [createDummyPdfFile()] },
+    });
+    const trigger = await screen.findByRole('button', { name: /^الأدوات$/ });
+    const notice = await screen.findByText(/أضيف 1 من ملفات PDF/);
+    expect(notice).toBeVisible();
+    fireEvent.click(trigger);
+
+    expect(screen.getByRole('dialog', { name: 'أدوات الاستوديو' })).toBeVisible();
+    expect(screen.queryByText(/أضيف 1 من ملفات PDF/)).not.toBeInTheDocument();
+  });
+
+  it('supports keyboard dismissal after navigating within the mobile toolbox', () => {
+    render(<PDFStudio locale="ar" initialFile={createDummyPdfFile()} />);
+    const trigger = screen.getByRole('button', { name: /^الأدوات$/ });
+    fireEvent.click(trigger);
+
+    const dialog = screen.getByRole('dialog', { name: 'أدوات الاستوديو' });
+    const search = within(dialog).getByRole('textbox', { name: 'ابحث في أدوات الاستوديو' });
+    search.focus();
+    fireEvent.change(search, { target: { value: 'علامة مائية' } });
+    expect(within(dialog).getAllByText(/إضافة علامة مائية/i).length).toBeGreaterThan(0);
+    fireEvent.keyDown(search, { key: 'Escape' });
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
   });
 
   it('opens tool drawer when clicking a tool icon on the left rail', () => {
